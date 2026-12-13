@@ -1,3 +1,5 @@
+import { BROWSER_ZIP_BYTES, createDriveLibrary, formatCount, safeDownloadName, summarizeTree, workspaceExports } from "./drive-library.js";
+
 (() => {
   "use strict";
 
@@ -7,11 +9,12 @@
     config.ROOT_FOLDER_ID || "1a9IHrGTqGl4M7s4h52KSnGfhD2rAwR6Q";
   const SITE_TITLE = "CSE Resource Hub";
   const ROOT_FOLDER_NAME = config.ROOT_FOLDER_NAME || SITE_TITLE;
-  const API_BASE = "https://www.googleapis.com/drive/v3/files";
-  const PAGE_SIZE = 1000;
+  const drive = createDriveLibrary(API_KEY);
+  const REFRESH_MS = 60_000;
+  const SUMMARY_MS = 5 * REFRESH_MS;
   const setupRequired =
     !API_KEY || API_KEY.includes("PASTE_YOUR_GOOGLE_DRIVE_API_KEY_HERE");
-  const rootCrumb = { id: ROOT_FOLDER_ID, name: "All resources" };
+  const rootCrumb = { id: ROOT_FOLDER_ID, name: "All resources", resourceKey: config.ROOT_FOLDER_RESOURCE_KEY };
   const dateFormatter = new Intl.DateTimeFormat(undefined, {
     day: "numeric",
     month: "short",
@@ -33,6 +36,16 @@
     statusText: $("#statusText"),
     modal: $("#previewModal"),
     frame: $("#previewFrame"),
+    previewBody: $("#previewBody"),
+    previewSource: $("#previewSource"),
+    refresh: $("#refreshResources"),
+    downloadCurrent: $("#downloadCurrent"),
+    statsNote: $("#statsNote"),
+    archive: $("#folderDownloadModal"),
+    archiveProgress: $("#folderDownloadProgress"),
+    archiveStatus: $("#folderDownloadStatus"),
+    archiveSave: $("#saveFolderZip"),
+    archiveDisk: $("#saveFolderToDisk"),
   };
 
   const state = {
@@ -46,6 +59,14 @@
     loadError: false,
     request: null,
     previewTrigger: null,
+    snapshot: "",
+    totals: new Map(),
+    summarizing: false,
+    lastSummary: 0,
+    lastSync: 0,
+    archiveRequest: null,
+    archiveFolder: null,
+    archiveUrl: null,
   };
 
   const iconPaths = {
@@ -68,6 +89,7 @@
       "download",
       "external",
       "cloud-off",
+      "play",
     ].includes(type)
       ? type
       : "file";
@@ -79,10 +101,13 @@
     const mime = file.mimeType || "";
     const name = (file.name || "").toLowerCase();
     if (mime === "application/vnd.google-apps.folder") return "folder";
-    if (mime === "application/pdf" || name.endsWith(".pdf")) return "pdf";
     if (mime.startsWith("image/")) return "image";
     if (mime.startsWith("video/")) return "video";
     if (mime.startsWith("audio/")) return "audio";
+    if (mime === "application/pdf" || name.endsWith(".pdf")) return "pdf";
+    if (/\.(png|jpe?g|gif|webp|bmp|tiff?|avif|heic|svg)$/.test(name)) return "image";
+    if (/\.(mp4|webm|mov|mkv|avi|m4v|mpe?g)$/.test(name)) return "video";
+    if (/\.(mp3|wav|ogg|m4a|flac)$/.test(name)) return "audio";
     if (mime.includes("spreadsheet") || /\.(xls|xlsx|csv|ods)$/.test(name))
       return "sheet";
     if (mime.includes("presentation") || /\.(ppt|pptx|odp)$/.test(name))
@@ -158,8 +183,15 @@
     return dateFormatter.format(date);
   }
 
-  function driveFolderUrl(folderId) {
-    return `https://drive.google.com/drive/folders/${encodeURIComponent(folderId)}?usp=share_link`;
+  function driveFolderUrl(folder) {
+    return withResourceKey(`https://drive.google.com/drive/folders/${encodeURIComponent(folder.id)}?usp=share_link`, folder);
+  }
+
+  function withResourceKey(url, file) {
+    if (!file.resourceKey) return url;
+    const destination = new URL(url);
+    destination.searchParams.set("resourcekey", file.resourceKey);
+    return destination.href;
   }
 
   function setStatus(text, mode = "connected") {
@@ -216,126 +248,121 @@
     els.grid.replaceChildren(wrap);
   }
 
-  async function fetchFolder(folderId, signal) {
-    let allFiles = [];
-    let pageToken = "";
-    do {
-      const params = new URLSearchParams({
-        q: `'${folderId}' in parents and trashed = false`,
-        pageSize: String(PAGE_SIZE),
-        orderBy: "folder,name",
-        fields:
-          "nextPageToken,files(id,name,mimeType,size,modifiedTime,thumbnailLink,webViewLink,webContentLink,exportLinks)",
-        supportsAllDrives: "true",
-        includeItemsFromAllDrives: "true",
-        key: API_KEY,
-      });
-      if (pageToken) params.set("pageToken", pageToken);
-      const response = await fetch(`${API_BASE}?${params.toString()}`, {
-        signal,
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        const reason = payload?.error?.errors?.[0]?.reason || "";
-        const apiMessage =
-          payload?.error?.message ||
-          "Google Drive could not return the file list.";
-        if (response.status === 403 || reason === "accessNotConfigured") {
-          throw new Error(
-            `${apiMessage} Check that Google Drive API is enabled and your API key allows this website.`,
-          );
-        }
-        if (response.status === 404)
-          throw new Error(
-            "The folder could not be found. Check the folder ID and make sure it is shared with anyone who has the link.",
-          );
-        throw new Error(apiMessage);
-      }
-      allFiles = allFiles.concat(payload.files || []);
-      pageToken = payload.nextPageToken || "";
-    } while (pageToken);
-    return allFiles;
-  }
-
-  async function loadFolder(folderId) {
-    if (setupRequired) return showDriveError(folderId);
+  async function loadFolder(folder, { background = false, fresh = false } = {}) {
+    if (setupRequired) return showDriveError(folder);
 
     state.request?.abort();
     const request = new AbortController();
     state.request = request;
-    state.loading = true;
-    state.loadError = false;
-    state.files = [];
-    renderBreadcrumbs();
-    updateStats();
-    setStatus("Connecting to Drive", "loading");
-    showLoading();
+    state.lastSync = Date.now();
+    els.refresh.classList.add("is-refreshing");
+    if (!background) {
+      state.loading = true;
+      state.loadError = false;
+      state.files = [];
+      state.snapshot = "";
+      renderBreadcrumbs();
+      els.downloadCurrent.disabled = true;
+      setStatus("Connecting to Drive", "loading");
+      showLoading();
+    }
+
     try {
-      const files = await fetchFolder(folderId, request.signal);
+      const files = await drive.listFolder(folder, { signal: request.signal, fresh });
       if (request.signal.aborted) return;
+      const snapshot = JSON.stringify(files.map(({ id, name, mimeType, size, modifiedTime }) =>
+        [id, name, mimeType, size, modifiedTime],
+      ));
+      const changed = snapshot !== state.snapshot;
       state.files = files;
+      state.snapshot = snapshot;
       state.loading = false;
+      state.loadError = false;
       els.grid.setAttribute("aria-busy", "false");
+      els.downloadCurrent.disabled = false;
       setStatus("Connected to Drive");
-      updateStats();
-      renderResources();
-      const current = state.breadcrumbs.at(-1);
-      const folderName =
-        current.id === ROOT_FOLDER_ID ? ROOT_FOLDER_NAME : current.name;
-      document.title =
-        folderName === SITE_TITLE
-          ? SITE_TITLE
-          : `${folderName} · ${SITE_TITLE}`;
+
+      if (changed || !background) renderResources(!background);
+      const folderName = folder.id === ROOT_FOLDER_ID ? ROOT_FOLDER_NAME : folder.name;
+      document.title = folderName === SITE_TITLE ? SITE_TITLE : `${folderName} · ${SITE_TITLE}`;
+      refreshTotals(changed);
     } catch (error) {
       if (request.signal.aborted) return;
-      console.warn("Could not load Google Drive resources:", error.message);
-      showDriveError(folderId);
+      console.warn("Google Drive could not list resources:", error.status || "", error.reason || "");
+      if (background && state.snapshot) {
+        setStatus("Showing last synced files", "error");
+      } else {
+        showDriveError(folder, error);
+      }
     } finally {
-      if (state.request === request) state.request = null;
+      if (state.request === request) {
+        state.request = null;
+        els.refresh.classList.remove("is-refreshing");
+      }
     }
   }
 
-  function showDriveError(folderId) {
+  function showDriveError(folder, error) {
     state.loading = false;
     state.loadError = true;
     els.grid.setAttribute("aria-busy", "false");
+    els.downloadCurrent.disabled = true;
+    els.refresh.disabled = setupRequired;
     setStatus("Drive unavailable", "error");
     els.itemCount.textContent = "Files not loaded";
-    updateStats();
-    showMessage(
-      "Resources aren’t available here right now",
-      "You can still open the shared folder directly in Google Drive.",
-      {
-        icon: "cloud-off",
-        externalUrl: driveFolderUrl(folderId),
-        action: setupRequired
-          ? null
-          : { label: "Try again", run: () => loadFolder(folderId) },
-      },
-    );
+    if (!state.totals.size) {
+      $("#libraryStats").setAttribute("aria-busy", "false");
+      els.statsNote.textContent = "Library totals are unavailable until Drive connects.";
+    }
+    const message = error?.status === 403
+      ? "Google Drive denied access from this website. You can still open the shared folder directly."
+      : "You can still open the shared folder directly in Google Drive.";
+    showMessage("Resources aren’t available here right now", message, {
+      icon: "cloud-off",
+      externalUrl: driveFolderUrl(folder),
+      action: setupRequired ? null : { label: "Try again", run: () => loadFolder(folder, { fresh: true }) },
+    });
   }
 
-  function updateStats() {
-    if (state.loading || state.loadError) {
-      els.folderCount.textContent =
-        els.fileCount.textContent =
-        els.storageCount.textContent =
-          "—";
+  async function refreshTotals(force = false) {
+    if (state.summarizing || (!force && Date.now() - state.lastSummary < SUMMARY_MS)) return;
+    state.summarizing = true;
+    if (!state.totals.size) els.statsNote.textContent = "Counting files in all subfolders…";
+    try {
+      const tree = await drive.walkFolder(rootCrumb, { allowPartial: true });
+      if (tree.get(ROOT_FOLDER_ID)) state.totals = summarizeTree(tree);
+      const total = state.totals.get(ROOT_FOLDER_ID);
+      if (total) {
+        const suffix = total.incomplete ? "+" : "";
+        els.folderCount.textContent = formatCount(total.folders) + suffix;
+        els.fileCount.textContent = formatCount(total.files) + suffix;
+        els.storageCount.textContent = total.files && total.unknown === total.files ? "—" : formatBytes(total.bytes);
+
+        const notes = [total.incomplete ? "Some folders couldn’t be counted." : "Totals include all subfolders."];
+        if (total.unknown) notes.push(`${formatCount(total.unknown)} ${total.unknown === 1 ? "file has" : "files have"} no size reported by Drive.`);
+        if (!tree.get(ROOT_FOLDER_ID)) notes[0] = "Showing the last calculated totals.";
+        els.statsNote.textContent = notes.join(" ");
+        els.grid.querySelectorAll("[data-folder-summary]").forEach(populateFolderSummary);
+      } else {
+        els.statsNote.textContent = "Library totals couldn’t be loaded.";
+      }
+    } finally {
+      $("#libraryStats").setAttribute("aria-busy", "false");
+      state.summarizing = false;
+      state.lastSummary = Date.now();
+    }
+  }
+
+  function populateFolderSummary(summary) {
+    const stats = state.totals.get(summary.dataset.folderSummary);
+    if (!stats) return;
+    if (stats.incomplete && !stats.files && !stats.folders) {
+      summary.textContent = "Folder totals unavailable";
       return;
     }
-    const folders = state.files.filter(
-      (file) => getKind(file) === "folder",
-    ).length;
-    const files = state.files.length - folders;
-    const totalBytes = state.files.reduce(
-      (sum, file) => sum + (Number(file.size) || 0),
-      0,
-    );
-    els.folderCount.textContent = String(folders);
-    els.fileCount.textContent = String(files);
-    els.storageCount.textContent = state.files.some((file) => file.size != null)
-      ? formatBytes(totalBytes)
-      : "—";
+    const count = `${formatCount(stats.files)}${stats.incomplete ? "+" : ""} ${stats.files === 1 ? "file" : "files"}`;
+    const size = stats.files && stats.unknown === stats.files ? "" : formatBytes(stats.bytes);
+    summary.textContent = size ? `${count} · ${size}${stats.unknown || stats.incomplete ? " known" : ""}` : count;
   }
 
   function renderBreadcrumbs() {
@@ -361,7 +388,7 @@
         button.textContent = crumb.name;
         button.addEventListener("click", () => {
           state.breadcrumbs = state.breadcrumbs.slice(0, index + 1);
-          loadFolder(crumb.id);
+          loadFolder(crumb);
           els.library.focus({ preventScroll: true });
         });
         els.breadcrumbs.append(button);
@@ -397,6 +424,38 @@
     return files;
   }
 
+  function getFolderCover(folder) {
+    const name = folder.name || "";
+    const year = name.match(/^([1-4])(?:st|nd|rd|th)?[\s_-]+year\b/i) || name.match(/^year[\s_-]+([1-4])\b/i);
+    if (year) return `assets/folders/year-${year[1]}.webp`;
+    if (/\b(last|final) year\b|\b(thesis|capstone|project)\b/i.test(name)) return "assets/folders/year-4.webp";
+    if (/\b(networks?|cloud|distributed)\b/i.test(name)) return "assets/folders/year-3.webp";
+    if (/\b(data structures?|algorithms?|database|systems?|hardware)\b/i.test(name)) return "assets/folders/year-2.webp";
+    if (/\b(programming|fundamentals|intro(?:duction)?)\b/i.test(name)) return "assets/folders/year-1.webp";
+    return "";
+  }
+
+  function addThumbnail(visual, file, kind) {
+    if (state.view !== "grid") return;
+    const isFolder = kind === "folder";
+    const alternate = kind === "image" ? drive.mediaUrl(file) : "";
+    const source = (isFolder ? getFolderCover(file) : file.thumbnailLink) || alternate;
+    if (!source) return;
+
+    const img = document.createElement("img");
+    img.alt = "";
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.addEventListener("load", () => visual.classList.add("has-thumbnail"));
+    img.addEventListener("error", () => {
+      visual.classList.remove("has-thumbnail");
+      if (alternate && img.src !== alternate) img.src = alternate;
+      else img.remove();
+    });
+    img.src = source;
+    visual.append(img);
+  }
+
   function createFileCard(file) {
     const kind = getKind(file);
     const isFolder = kind === "folder";
@@ -415,18 +474,12 @@
     icon.className = "visual-icon";
     icon.innerHTML = svgIcon(kind);
     visual.append(icon, mark);
-
-    if (
-      state.view === "grid" &&
-      file.thumbnailLink &&
-      ["image", "pdf", "document", "sheet", "slide"].includes(kind)
-    ) {
-      const img = document.createElement("img");
-      img.alt = "";
-      img.loading = "lazy";
-      img.addEventListener("error", () => img.remove(), { once: true });
-      img.src = file.thumbnailLink;
-      visual.append(img);
+    addThumbnail(visual, file, kind);
+    if (kind === "video") {
+      const play = document.createElement("span");
+      play.className = "video-play-mark";
+      play.innerHTML = svgIcon("play");
+      visual.append(play);
     }
 
     const body = document.createElement("div");
@@ -437,9 +490,13 @@
     title.title = name;
     const meta = document.createElement("div");
     meta.className = "file-meta";
-    meta.textContent = [typeLabel(file), formatBytes(file.size)]
-      .filter(Boolean)
-      .join(" · ");
+    if (isFolder) {
+      meta.dataset.folderSummary = file.id;
+      meta.textContent = "Study folder";
+      populateFolderSummary(meta);
+    } else {
+      meta.textContent = [typeLabel(file), formatBytes(file.size)].filter(Boolean).join(" · ");
+    }
     body.append(title, meta);
 
     const date = formatDate(file.modifiedTime);
@@ -455,9 +512,9 @@
     const openButton = document.createElement("button");
     openButton.className = "card-action";
     openButton.type = "button";
-    openButton.innerHTML = isFolder
-      ? `Open folder ${svgIcon("right")}`
-      : "Preview";
+    const previewLabel = { pdf: "Open PDF", image: "View image", video: "Play video", audio: "Play audio" };
+    if (isFolder) openButton.innerHTML = `Open folder ${svgIcon("right")}`;
+    else openButton.textContent = previewLabel[kind] || "Preview";
     openButton.setAttribute(
       "aria-label",
       isFolder ? `Open folder: ${name}` : `Preview: ${name}`,
@@ -471,10 +528,19 @@
     });
     actions.append(openButton);
 
-    if (!isFolder) {
+    if (isFolder) {
+      const download = document.createElement("button");
+      download.type = "button";
+      download.className = "card-action download-card-action";
+      download.setAttribute("aria-label", `Download folder: ${name}`);
+      download.title = "Download folder as ZIP";
+      download.innerHTML = svgIcon("download");
+      download.addEventListener("click", () => openFolderDownload(file));
+      actions.append(download);
+    } else if (file.capabilities?.canDownload !== false) {
       const download = document.createElement("a");
       download.className = "card-action download-card-action";
-      download.href = getDownloadUrl(file);
+      download.href = withResourceKey(getDownloadUrl(file), file);
       download.target = "_blank";
       download.rel = "noopener noreferrer";
       download.setAttribute("aria-label", `Download: ${name}`);
@@ -487,11 +553,11 @@
     return card;
   }
 
-  function renderResources() {
+  function renderResources(animate = false) {
     if (state.loading || state.loadError) return;
 
     const files = getVisibleFiles();
-    els.itemCount.textContent = `${files.length} ${files.length === 1 ? "item" : "items"}`;
+    els.itemCount.textContent = `${formatCount(files.length)} ${files.length === 1 ? "item" : "items"}`;
     if (!files.length) {
       if (!state.files.length) {
         showMessage(
@@ -525,7 +591,14 @@
       return;
     }
     const fragment = document.createDocumentFragment();
-    files.forEach((file) => fragment.append(createFileCard(file)));
+    files.forEach((file, index) => {
+      const card = createFileCard(file);
+      if (animate && index < 8) {
+        card.classList.add("card-enter");
+        card.style.setProperty("--card-delay", `${index * 32}ms`);
+      }
+      fragment.append(card);
+    });
     els.grid.replaceChildren(fragment);
   }
 
@@ -537,9 +610,10 @@
   }
 
   function enterFolder(folder) {
-    state.breadcrumbs.push({ id: folder.id, name: folder.name || "Folder" });
+    const crumb = { id: folder.id, name: folder.name || "Folder", resourceKey: folder.resourceKey };
+    state.breadcrumbs.push(crumb);
     resetSelection();
-    loadFolder(folder.id);
+    loadFolder(crumb);
     els.library.scrollIntoView();
     els.library.focus({ preventScroll: true });
   }
@@ -554,6 +628,14 @@
       setPressed(button, button.dataset.filter === state.filter);
     });
     setPressed($("#homeNav"), state.filter === "all");
+    const row = $(".filter-row");
+    const active = row.querySelector(".active");
+    if (active && row.clientWidth) {
+      const left = active.offsetLeft - 3;
+      const right = left + active.offsetWidth + 6;
+      if (left < row.scrollLeft) row.scrollLeft = left;
+      else if (right > row.scrollLeft + row.clientWidth) row.scrollLeft = right - row.clientWidth;
+    }
   }
 
   function getPreviewUrl(file) {
@@ -573,6 +655,8 @@
   function getDownloadUrl(file) {
     const id = encodeURIComponent(file.id);
     const mime = file.mimeType || "";
+    const exportLink = file.exportLinks?.[workspaceExports[mime]?.mime];
+    if (exportLink) return exportLink;
     if (mime === "application/vnd.google-apps.document")
       return `https://docs.google.com/document/d/${id}/export?format=pdf`;
     if (mime === "application/vnd.google-apps.spreadsheet")
@@ -590,7 +674,39 @@
     );
   }
 
+  function showDrivePreview(file) {
+    els.previewSource.textContent = "Google Drive preview";
+    els.frame.title = `${typeLabel(file)} preview`;
+    els.frame.src = withResourceKey(getPreviewUrl(file), file);
+    els.frame.hidden = false;
+  }
+
+  function showMediaPreview(file, kind) {
+    const element = document.createElement(kind === "image" ? "img" : kind);
+    element.className = `preview-media preview-${kind}`;
+    if (kind === "image") {
+      element.alt = file.name || "Image preview";
+    } else {
+      element.controls = true;
+      element.preload = "metadata";
+      element.setAttribute("aria-label", file.name || `${kind} player`);
+      if (kind === "video") {
+        element.playsInline = true;
+        if (file.thumbnailLink) element.poster = file.thumbnailLink;
+      }
+    }
+    element.addEventListener("error", () => {
+      if (!element.isConnected) return;
+      element.remove();
+      showDrivePreview(file);
+    }, { once: true });
+    element.src = drive.mediaUrl(file);
+    els.previewSource.textContent = kind === "image" ? "Original image from Drive" : "Media from Google Drive";
+    els.previewBody.append(element);
+  }
+
   function openPreview(file, trigger) {
+    const kind = getKind(file);
     const date = formatDate(file.modifiedTime);
     $("#previewTitle").textContent = file.name || "File preview";
     $("#previewMeta").textContent = [
@@ -601,11 +717,14 @@
       .filter(Boolean)
       .join(" · ");
     $("#previewFileIcon").textContent = badgeText(file);
-    $("#previewOpenDrive").href =
+    $("#previewFileIcon").className = `preview-file-icon kind-${kind}`;
+    $("#previewOpenDrive").href = withResourceKey(
       file.webViewLink ||
-      `https://drive.google.com/file/d/${encodeURIComponent(file.id)}/view`;
-    $("#previewDownload").href = getDownloadUrl(file);
-    els.frame.src = getPreviewUrl(file);
+      `https://drive.google.com/file/d/${encodeURIComponent(file.id)}/view`, file);
+    $("#previewDownload").href = withResourceKey(getDownloadUrl(file), file);
+    $("#previewDownload").hidden = file.capabilities?.canDownload === false;
+    if (["image", "video", "audio"].includes(kind) && file.capabilities?.canDownload !== false) showMediaPreview(file, kind);
+    else showDrivePreview(file);
     state.previewTrigger = trigger;
     els.modal.showModal();
     document.body.classList.add("modal-open");
@@ -613,10 +732,128 @@
 
   function resetPreview() {
     if (els.modal.open) return;
-    els.frame.src = "about:blank";
+    els.frame.hidden = true;
+    els.frame.removeAttribute("src");
+    const media = els.previewBody.querySelector(".preview-media");
+    if (media) {
+      media.remove();
+      media.removeAttribute("src");
+      if (media instanceof HTMLMediaElement) media.load();
+    }
     document.body.classList.remove("modal-open");
     state.previewTrigger?.focus({ preventScroll: true });
     state.previewTrigger = null;
+  }
+
+  function openFolderDownload(folder) {
+    if (els.archive.open) return;
+    const name = folder.id === ROOT_FOLDER_ID ? ROOT_FOLDER_NAME : folder.name || "Folder";
+    state.archiveFolder = { ...folder, name };
+    $("#folderDownloadName").textContent = name;
+    $("#folderDownloadDrive").href = driveFolderUrl(folder);
+    els.archiveSave.hidden = true;
+    els.archiveDisk.hidden = true;
+    els.archiveProgress.hidden = true;
+    els.archive.showModal();
+    document.body.classList.add("modal-open");
+
+    const estimate = state.totals.get(folder.id)?.bytes;
+    if (estimate >= BROWSER_ZIP_BYTES) {
+      const canSaveToDisk = typeof window.showSaveFilePicker === "function";
+      els.archiveDisk.hidden = !canSaveToDisk;
+      const nextStep = canSaveToDisk
+        ? "Save the ZIP directly to your device without holding it in memory."
+        : "Open this folder in Google Drive and choose Download there.";
+      els.archiveStatus.textContent = `Folder size: ${formatBytes(estimate)}. ${nextStep}`;
+    } else {
+      prepareFolderArchive();
+    }
+  }
+
+  async function saveArchiveToDisk() {
+    const folder = state.archiveFolder;
+    if (!folder || state.archiveRequest || els.archiveDisk.disabled) return;
+    els.archiveDisk.disabled = true;
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: `${safeDownloadName(folder.name)}.zip`,
+        types: [{ description: "ZIP archive", accept: { "application/zip": [".zip"] } }],
+      });
+      if (state.archiveFolder !== folder) return;
+      const writable = await handle.createWritable();
+      if (state.archiveFolder !== folder) await writable.abort();
+      else await prepareFolderArchive(writable);
+    } catch (error) {
+      if (error.name !== "AbortError" && state.archiveFolder === folder) {
+        els.archiveStatus.textContent = "Couldn’t save to that location. Try another location or download the folder in Drive.";
+      }
+    } finally {
+      els.archiveDisk.disabled = false;
+    }
+  }
+
+  async function prepareFolderArchive(writable) {
+    const folder = state.archiveFolder;
+    const request = new AbortController();
+    state.archiveRequest = request;
+    els.archiveDisk.hidden = true;
+    els.archiveProgress.hidden = false;
+    els.archiveProgress.removeAttribute("value");
+    els.archiveStatus.textContent = "Finding all files and subfolders…";
+    try {
+      const { createFolderZip } = await import("./folder-download.js");
+      const { blob, filename, bytes } = await createFolderZip(folder, drive, {
+        signal: request.signal,
+        writable,
+        onProgress: (done, total, fileName) => {
+          if (request.signal.aborted) return;
+          els.archiveProgress.max = total || 1;
+          els.archiveProgress.value = done;
+          els.archiveStatus.textContent = fileName ? `Preparing ${done + 1} of ${total}: ${fileName}` : "Finishing the ZIP archive…";
+        },
+      });
+      if (request.signal.aborted) return;
+      if (blob) {
+        state.archiveUrl = URL.createObjectURL(blob);
+        els.archiveSave.href = state.archiveUrl;
+        els.archiveSave.download = filename;
+        els.archiveSave.hidden = false;
+      }
+      els.archiveStatus.textContent = `${writable ? "ZIP saved" : "Your ZIP is ready"} · ${formatBytes(bytes)}.`;
+    } catch (error) {
+      if (writable) await writable.abort().catch(() => {});
+      if (request.signal.aborted) return;
+      const offerDisk = error instanceof RangeError && typeof window.showSaveFilePicker === "function" && !writable;
+      els.archiveDisk.hidden = !offerDisk;
+      els.archiveStatus.textContent = offerDisk
+        ? "This folder is too large for an in-memory ZIP. Save it directly to your device instead."
+        : `${error.message} You can download the folder in Google Drive instead.`;
+    } finally {
+      if (state.archiveRequest === request) {
+        state.archiveRequest = null;
+        els.archiveProgress.hidden = true;
+      }
+    }
+  }
+
+  function closeFolderDownload() {
+    if (els.archive.open) return;
+    state.archiveRequest?.abort();
+    state.archiveRequest = null;
+    state.archiveFolder = null;
+    const url = state.archiveUrl;
+    if (url) window.setTimeout(() => URL.revokeObjectURL(url), 3000);
+    state.archiveUrl = null;
+    els.archiveSave.removeAttribute("href");
+    document.body.classList.remove("modal-open");
+  }
+
+  function syncCurrentFolder() {
+    loadFolder(state.breadcrumbs.at(-1), { background: !state.loadError && !state.loading, fresh: true });
+  }
+
+  function refreshIfStale() {
+    if (!document.hidden && !setupRequired && !state.request && Date.now() - state.lastSync >= REFRESH_MS) syncCurrentFolder();
   }
 
   function bindEvents() {
@@ -643,7 +880,7 @@
         renderResources();
       } else {
         state.breadcrumbs = [rootCrumb];
-        loadFolder(ROOT_FOLDER_ID);
+        loadFolder(rootCrumb);
       }
       els.library.scrollIntoView();
     });
@@ -654,12 +891,22 @@
     els.modal.addEventListener("click", (event) => {
       if (event.target === els.modal) els.modal.close();
     });
+    els.refresh.addEventListener("click", syncCurrentFolder);
+    els.downloadCurrent.addEventListener("click", () => openFolderDownload(state.breadcrumbs.at(-1)));
+    $("#closeFolderDownload").addEventListener("click", () => els.archive.close());
+    els.archiveDisk.addEventListener("click", saveArchiveToDisk);
+    els.archive.addEventListener("close", closeFolderDownload);
+    els.archive.addEventListener("click", (event) => {
+      if (event.target === els.archive) els.archive.close();
+    });
+    window.setInterval(refreshIfStale, REFRESH_MS);
+    document.addEventListener("visibilitychange", refreshIfStale);
     document.addEventListener("keydown", (event) => {
       const hasModifier = event.ctrlKey || event.metaKey || event.altKey;
       const isEditing = event.target.closest?.(
         "input, textarea, select, [contenteditable]",
       );
-      if (event.key === "/" && !hasModifier && !isEditing && !els.modal.open) {
+      if (event.key === "/" && !hasModifier && !isEditing && !els.modal.open && !els.archive.open) {
         event.preventDefault();
         els.search.focus();
       }
@@ -676,9 +923,9 @@
 
   function init() {
     $("#yearNow").textContent = String(new Date().getFullYear());
-    $("#openDriveLink").href = driveFolderUrl(ROOT_FOLDER_ID);
+    $("#openDriveLink").href = driveFolderUrl(rootCrumb);
     bindEvents();
-    loadFolder(ROOT_FOLDER_ID);
+    loadFolder(rootCrumb);
   }
 
   init();

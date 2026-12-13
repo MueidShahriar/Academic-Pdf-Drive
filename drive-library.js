@@ -1,0 +1,153 @@
+const API_BASE = "https://www.googleapis.com/drive/v3/files";
+const FILE_FIELDS = "id,name,mimeType,size,modifiedTime,thumbnailLink,webViewLink,webContentLink,resourceKey,exportLinks,capabilities(canDownload,canListChildren),shortcutDetails(targetId,targetResourceKey)";
+const CACHE_MS = 60_000;
+const STATS_CACHE_MS = 5 * CACHE_MS;
+const SCAN_CONCURRENCY = 10;
+const FOLDER_MIME = "application/vnd.google-apps.folder";
+const COUNT_FORMAT = new Intl.NumberFormat();
+
+export const BROWSER_ZIP_BYTES = 128 * 1024 * 1024;
+
+export const workspaceExports = {
+  "application/vnd.google-apps.document": { mime: "application/pdf", extension: ".pdf" },
+  "application/vnd.google-apps.spreadsheet": { mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", extension: ".xlsx" },
+  "application/vnd.google-apps.presentation": { mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation", extension: ".pptx" },
+  "application/vnd.google-apps.drawing": { mime: "image/png", extension: ".png" },
+};
+
+export function isFolder(file) {
+  return file.mimeType === FOLDER_MIME;
+}
+
+export function formatCount(value) {
+  return COUNT_FORMAT.format(value);
+}
+
+export function createDriveLibrary(apiKey) {
+  const cache = new Map();
+
+  function fileUrl(file, params = {}, endpoint = "") {
+    const query = new URLSearchParams({ ...params, key: apiKey });
+    return `${API_BASE}/${encodeURIComponent(file.id)}${endpoint}?${query}`;
+  }
+
+  async function listFolder(folder, { signal, fresh = false, maxAge = CACHE_MS } = {}) {
+    signal?.throwIfAborted();
+    const cached = cache.get(folder.id);
+    if (!fresh && cached && Date.now() - cached.updatedAt < maxAge) return cached.files;
+
+    const files = [];
+    const escapedId = folder.id.replace(/['\\]/g, "\\$&");
+    const headers = folder.resourceKey
+      ? { "X-Goog-Drive-Resource-Keys": `${folder.id}/${folder.resourceKey}` }
+      : {};
+    let pageToken = "";
+    do {
+      const params = new URLSearchParams({
+        q: `'${escapedId}' in parents and trashed = false`,
+        pageSize: "1000",
+        orderBy: "folder,name",
+        fields: `nextPageToken,incompleteSearch,files(${FILE_FIELDS})`,
+        supportsAllDrives: "true",
+        includeItemsFromAllDrives: "true",
+        key: apiKey,
+      });
+      if (pageToken) params.set("pageToken", pageToken);
+      const response = await fetch(`${API_BASE}?${params}`, { signal, headers, cache: "no-store" });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload || payload.incompleteSearch) {
+        const error = new Error(payload?.error?.message || "Google Drive returned an incomplete list.");
+        error.status = response.status;
+        error.reason = payload?.error?.details?.find((item) => item.reason)?.reason || payload?.error?.errors?.[0]?.reason;
+        throw error;
+      }
+      files.push(...(payload.files || []));
+      pageToken = payload.nextPageToken;
+    } while (pageToken);
+
+    signal?.throwIfAborted();
+    cache.set(folder.id, { files, updatedAt: Date.now() });
+    return files;
+  }
+
+  async function walkFolder(root, { signal, allowPartial = false } = {}) {
+    const tree = new Map();
+    const seen = new Set([root.id]);
+    const queue = [root];
+    for (let offset = 0; offset < queue.length;) {
+      signal?.throwIfAborted();
+      const batch = queue.slice(offset, offset + SCAN_CONCURRENCY);
+      offset += batch.length;
+      // Public API-key requests must query one parent at a time.
+      const results = await Promise.allSettled(batch.map((folder) => {
+        if (folder.capabilities?.canListChildren === false) {
+          return Promise.reject(new Error(`Drive does not allow reading “${folder.name}”.`));
+        }
+        return listFolder(folder, { signal, fresh: !allowPartial, maxAge: STATS_CACHE_MS });
+      }));
+      signal?.throwIfAborted();
+      results.forEach((result, index) => {
+        const folder = batch[index];
+        if (result.status === "rejected" && !allowPartial) throw result.reason;
+
+        const files = result.status === "fulfilled" ? result.value : null;
+        tree.set(folder.id, files);
+        for (const child of files || []) {
+          if (isFolder(child) && !seen.has(child.id)) {
+            seen.add(child.id);
+            queue.push(child);
+          }
+        }
+      });
+    }
+    return tree;
+  }
+
+  function mediaUrl(file) {
+    return fileUrl(file, { alt: "media", supportsAllDrives: "true" });
+  }
+
+  async function downloadFile(file, signal) {
+    const exportFormat = workspaceExports[file.mimeType];
+    const url = exportFormat ? fileUrl(file, { mimeType: exportFormat.mime }, "/export") : mediaUrl(file);
+    const headers = file.resourceKey
+      ? { "X-Goog-Drive-Resource-Keys": `${file.id}/${file.resourceKey}` }
+      : {};
+    const response = await fetch(url, { headers, signal });
+    if (!response.ok || !response.body) {
+      throw new Error(`Drive could not download “${file.name}”.`);
+    }
+    return response.body;
+  }
+
+  return { listFolder, walkFolder, mediaUrl, downloadFile };
+}
+
+export function summarizeTree(tree) {
+  const totals = new Map();
+  for (const [id, children] of [...tree].reverse()) {
+    const stats = { folders: 0, files: 0, bytes: 0, unknown: 0, incomplete: !children };
+    for (const child of children || []) {
+      if (isFolder(child)) {
+        const nested = totals.get(child.id);
+        stats.folders += 1 + (nested?.folders || 0);
+        stats.files += nested?.files || 0;
+        stats.bytes += nested?.bytes || 0;
+        stats.unknown += nested?.unknown || 0;
+        stats.incomplete ||= !nested || nested.incomplete;
+      } else {
+        stats.files++;
+        if (child.size == null || child.size === "" || !Number.isFinite(Number(child.size))) stats.unknown++;
+        else stats.bytes += Number(child.size);
+      }
+    }
+    totals.set(id, stats);
+  }
+  return totals;
+}
+
+export function safeDownloadName(name) {
+  const segment = String(name || "").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").trim().replace(/[. ]+$/, "");
+  const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment);
+  return reserved ? `_${segment}` : segment || "Untitled";
+}

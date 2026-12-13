@@ -1,92 +1,77 @@
 # CSE Resource Hub
 
-A responsive public resource library connected to the Google Drive folder supplied for **B.Sc in CSE_Fall-22 [16th Batch]**.
+**A public study library for B.Sc. in CSE · Fall 2022 · 16th Batch.**
 
-## Features
+Browse lecture notes, slides, books, diagrams and recordings in the same folder structure used in Google Drive. The site reads Drive directly, so routine uploads do not require a code change or redeployment.
 
-- Lists files and subfolders directly from the public Google Drive folder.
-- Browse folders with breadcrumb navigation.
-- Preview supported files in an in-page Google Drive preview window.
-- Download files (Google Docs as PDF, Sheets as XLSX, Slides as PPTX).
-- Search within the currently open folder.
-- Filter by folders, PDFs, documents, images and videos.
-- Sort by name, last modified date or file type.
-- Responsive grid and list layouts for desktop and mobile.
-- Works as a static website on localhost and Vercel.
+[Open the website](https://academic-pdf-drive.vercel.app/) · [Browse the shared Drive folder](https://drive.google.com/drive/folders/1a9IHrGTqGl4M7s4h52KSnGfhD2rAwR6Q)
 
-## 1. Check Google Drive sharing
+| 1st Year | 2nd Year | 3rd Year | Last Year |
+| --- | --- | --- | --- |
+| ![Programming notebook](assets/folders/year-1.webp) | ![Data structures and circuits](assets/folders/year-2.webp) | ![Network diagram](assets/folders/year-3.webp) | ![Project drawings](assets/folders/year-4.webp) |
 
-Open the root folder in Google Drive → **Share** → **General access** → choose **Anyone with the link** → **Viewer**. Make sure the files and subfolders you want to publish can be viewed by anyone with the link.
+## Using the library
 
-## 2. Create a Google Drive API key
+| Need | How it works |
+| --- | --- |
+| Find a resource | Open a folder, then search by filename, filter by type, or switch between grid and list views. |
+| Preview a file | PDFs open in the Drive viewer; images open as images; supported videos and audio use browser playback controls. If native playback fails, the viewer falls back to Drive. |
+| See how much is available | The overview counts all visible files and folders under the shared root. Folder cards show their nested file count and size. Size totals use the bytes reported by Drive, not estimated ZIP sizes. |
+| Download a folder | Select **Download folder**, wait for the ZIP, then select **Save ZIP**. The archive preserves nested folders, including empty ones. |
+| See a recent upload | Keep the page open: it checks the active folder about once a minute while visible. Use the refresh button for an immediate check of that folder. |
 
-The Google Drive API has already been enabled in the Google Cloud project used during setup. For this public, read-only website, you need an **API key**, not an OAuth client ID or client secret.
+Temporary in-memory archives are limited to **128 MB** to protect phone memory. Larger folders can stream directly to a ZIP on disk in browsers with a save-file picker, such as desktop Chrome and Edge. On browsers without a save-file picker, or when Drive won’t export a file, choose **Open in Google Drive** and select **Download** there. Google Docs, Sheets, Slides and Drawings are exported as PDF, XLSX, PPTX and PNG when available. A Drive shortcut is archived as a link, not a copy of its target. The site does not silently omit files from a failed ZIP.
 
-1. Open Google Cloud Console: https://console.cloud.google.com/apis/credentials
-2. Select the project where Google Drive API is enabled.
-3. Choose **Create credentials → API key**.
-4. Copy the API key.
-5. Open `config.js` and replace `PASTE_YOUR_GOOGLE_DRIVE_API_KEY_HERE` with your key.
+## Run locally
 
-Example:
+No framework, installation or build step is required. Serve the project over HTTP:
 
-```js
-window.APP_CONFIG = {
-  GOOGLE_API_KEY: "YOUR_API_KEY",
-  ROOT_FOLDER_ID: "1a9IHrGTqGl4M7s4h52KSnGfhD2rAwR6Q",
-  ROOT_FOLDER_NAME: "B.Sc in CSE_Fall-22 [16th Batch]"
-};
+```sh
+python3 -m http.server 5500
 ```
 
-### Restrict the API key
+Open [127.0.0.1:5500](http://127.0.0.1:5500/). Use the same local hostname and port you allow on the API key.
 
-In Google Cloud Console → **APIs & Services → Credentials** → select your API key:
+### Connect Google Drive
 
-- Under **Application restrictions**, choose **Websites (HTTP referrers)**.
-- Add your local development URL, for example `http://localhost:5500/*` and `http://127.0.0.1:5500/*`.
-- Add your deployed Vercel URL, for example `https://your-project.vercel.app/*`.
-- Under **API restrictions**, choose **Restrict key** and select **Google Drive API**.
+1. Set the root Drive folder’s **General access** to **Anyone with the link → Viewer**. Check that intended subfolders and files are accessible without signing in.
+2. Enable **Google Drive API** in [Google Cloud Console](https://console.cloud.google.com/apis/library/drive.googleapis.com), then create a **browser API key** under [Credentials](https://console.cloud.google.com/apis/credentials).
+3. Under **Application restrictions → Websites**, allow the site origins listed below. Under **API restrictions**, allow only **Google Drive API**.
+4. Set `GOOGLE_API_KEY`, `ROOT_FOLDER_ID` and `ROOT_FOLDER_NAME` in [config.js](config.js). If your folder link includes a `resourcekey`, also set `ROOT_FOLDER_RESOURCE_KEY`.
 
-The API key is used in browser requests, so it is visible to website visitors. Referrer and API restrictions are important. This site only reads publicly shared Drive content; it does not expose private Drive files or provide upload/edit access.
+| Environment | Allowed website referrers |
+| --- | --- |
+| Local | `http://127.0.0.1:5500` and `http://127.0.0.1:5500/*` |
+| Vercel production | `https://academic-pdf-drive.vercel.app` and `https://academic-pdf-drive.vercel.app/*` |
 
-## 3. Run on localhost
+The browser API key is visible to visitors. Keep its restrictions enabled and do not put OAuth client secrets, private keys or restricted files in this static project. [Google Cloud API key documentation](https://docs.cloud.google.com/docs/authentication/api-keys#adding_restrictions)
 
-You can use VS Code Live Server, or run this command from the project folder:
+## Deploy on Vercel
 
-```bash
-python -m http.server 5500
-```
+Import the repository with the **Other** framework preset, no build command, and the repository root as the output directory. Vercel serves the files directly. If you use another custom or preview domain, allow that exact origin on the Google key before expecting Drive to load on it.
 
-Then open:
+| Symptom | What to check |
+| --- | --- |
+| Works locally, but Vercel shows **Drive unavailable** | Open the Network tab and check the request to `www.googleapis.com/drive/v3/files`. For a `403`, verify that the deployed origin is allowed on the same API key served by Vercel and that Drive API is enabled. |
+| A public folder or file doesn’t show up | Verify that the item is under the configured root and can be opened in a private window without signing in. Use the refresh button after changing Drive sharing. |
+| A video has no preview or a ZIP fails | Drive may still be processing the file, the browser may not support its codec, or the owner may have disabled downloads. Try **Open in Drive**. |
+
+## Project layout
 
 ```text
-http://localhost:5500
+index.html         Library interface and dialogs
+styles.css         Responsive purple-and-white theme
+app.js             Browsing, filters, previews and refresh
+drive-library.js   Drive API, pagination and recursive totals
+folder-download.js Client-side folder ZIP creation
+config.js          Browser key and shared root settings
+assets/            WebP covers and the bundled ZIP64 writer
 ```
 
-If the API key is restricted by HTTP referrer, make sure the local URL above is included in the allowed referrers.
+## Developer
 
-## 4. Deploy to Vercel
+**Md. Mueid Shahriar** · CSE-16th
 
-This is a static site; no build step is needed.
+[WhatsApp · 01712460423](https://wa.me/mueid?s=t) · [LinkedIn](https://www.linkedin.com/in/mueid16/) · [GitHub](https://github.com/MueidShahriar)
 
-1. Push the project folder to a GitHub repository.
-2. In Vercel, choose **Add New → Project** and import that repository.
-3. Leave the framework preset as **Other** (or static site), with no build command.
-4. Set the output directory to `.` if Vercel asks for one.
-5. Deploy.
-6. Add the final `https://your-project.vercel.app/*` URL to the API key's allowed HTTP referrers in Google Cloud Console.
-
-You can also deploy the folder with the Vercel CLI from the project directory:
-
-```bash
-npx vercel
-```
-
-## Notes and limitations
-
-- The root folder ID is already configured in `config.js`.
-- The website lists the current folder and lets visitors open its subfolders. Search applies to the currently open folder.
-- Preview availability depends on the file format supported by Google Drive. If Drive cannot preview a particular format, visitors can open it in Google Drive or download it.
-- Large files may show Google's download confirmation page before the download starts.
-- Anyone who can access the website can access the publicly shared resources. Do not put private or sensitive files in this public folder.
-# Academic-Pdf-Drive
+ZIP support uses [zip.js 2.25.1](https://github.com/gildas-lormeau/zip.js) ([BSD-3-Clause license](assets/vendor/zip.LICENSE)).
