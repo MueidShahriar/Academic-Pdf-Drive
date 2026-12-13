@@ -287,10 +287,10 @@ svg {
   align-items: center;
   gap: 7px;
   padding: 6px 10px;
-  border: 1px solid #dce8da;
+  border: 1px solid #eee2c6;
   border-radius: 30px;
-  background: #edf4eb;
-  color: #2d5a3d;
+  background: #f8f0dd;
+  color: #71511d;
   font-size: 0.73rem;
   font-weight: 800;
 }
@@ -302,9 +302,6 @@ svg {
   border-radius: 50%;
   background: currentColor;
 }
-
-.connection-status.is-loading { border-color: var(--line); background: #f5effb; color: var(--muted); }
-.connection-status.is-error { border-color: #eee2c6; background: #f8f0dd; color: #71511d; }
 
 .toolbar {
   display: flex;

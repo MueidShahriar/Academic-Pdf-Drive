@@ -210,9 +210,7 @@ import { createVisitTracker } from "./page-visits.js";
     return destination.href;
   }
 
-  function setStatus(text = "", mode = "") {
-    els.status.classList.toggle("is-error", mode === "error");
-    els.status.classList.toggle("is-loading", mode === "loading");
+  function setStatus(text = "") {
     els.statusText.textContent = text;
     els.status.hidden = !text;
   }
@@ -280,7 +278,7 @@ import { createVisitTracker } from "./page-visits.js";
       state.snapshot = "";
       renderBreadcrumbs();
       els.downloadCurrent.disabled = true;
-      setStatus("Connecting to Drive", "loading");
+      setStatus();
       showLoading();
     }
 
@@ -307,7 +305,7 @@ import { createVisitTracker } from "./page-visits.js";
       if (request.signal.aborted) return;
       console.warn("Google Drive could not list resources:", error.status || "", error.reason || "");
       if (background && state.snapshot) {
-        setStatus("Showing last synced files", "error");
+        setStatus("Showing last synced files");
       } else {
         showDriveError(folder, error);
       }
@@ -325,7 +323,7 @@ import { createVisitTracker } from "./page-visits.js";
     els.grid.setAttribute("aria-busy", "false");
     els.downloadCurrent.disabled = true;
     els.refresh.disabled = setupRequired;
-    setStatus("Drive unavailable", "error");
+    setStatus("Drive unavailable");
     els.itemCount.textContent = "Files not loaded";
     if (!state.summarizing && folder.id === ROOT_FOLDER_ID) {
       $("#libraryStats").setAttribute("aria-busy", "false");
