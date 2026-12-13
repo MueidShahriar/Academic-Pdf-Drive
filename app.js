@@ -23,6 +23,8 @@ import { createVisitTracker } from "./page-visits.js";
   const drive = createDriveLibrary(API_KEY);
   const REFRESH_MS = 60_000;
   const SUMMARY_MS = 5 * REFRESH_MS;
+  const SUMMARY_CACHE_MS = 30 * REFRESH_MS;
+  const SUMMARY_CACHE_KEY = `cse-library-totals-v1:${ROOT_FOLDER_ID}`;
   const setupRequired =
     !API_KEY || API_KEY.includes("PASTE_YOUR_GOOGLE_DRIVE_API_KEY_HERE");
   const rootCrumb = { id: ROOT_FOLDER_ID, name: "All resources", resourceKey: config.ROOT_FOLDER_RESOURCE_KEY };
@@ -73,7 +75,7 @@ import { createVisitTracker } from "./page-visits.js";
     request: null,
     previewTrigger: null,
     snapshot: "",
-    totals: new Map(),
+    totals: readSavedTotals(),
     progressTotals: null,
     summarizing: false,
     lastSummary: 0,
@@ -325,9 +327,11 @@ import { createVisitTracker } from "./page-visits.js";
     els.refresh.disabled = setupRequired;
     setStatus("Drive unavailable", "error");
     els.itemCount.textContent = "Files not loaded";
-    if (!state.totals.size) {
+    if (!state.summarizing && folder.id === ROOT_FOLDER_ID) {
       $("#libraryStats").setAttribute("aria-busy", "false");
-      els.statsNote.textContent = "Library totals are unavailable until Drive connects.";
+      els.statsNote.textContent = state.totals.size
+        ? "Showing the last calculated totals."
+        : "Library totals are unavailable until Drive connects.";
     }
     const message = error?.status === 403
       ? "Google Drive denied access from this website. You can still open the shared folder directly."
@@ -339,9 +343,32 @@ import { createVisitTracker } from "./page-visits.js";
     });
   }
 
+  function readSavedTotals() {
+    try {
+      const snapshot = JSON.parse(localStorage.getItem(SUMMARY_CACHE_KEY));
+      const age = Date.now() - snapshot?.savedAt;
+      if (age >= 0 && age < SUMMARY_CACHE_MS) {
+        const totals = new Map(snapshot.totals);
+        if (totals.has(ROOT_FOLDER_ID)) return totals;
+      }
+    } catch {
+      // Older or unavailable browser storage does not prevent a fresh count.
+    }
+    return new Map();
+  }
+
+  function saveTotals(totals) {
+    try {
+      localStorage.setItem(SUMMARY_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), totals: [...totals] }));
+    } catch {
+      // Counting still works when the browser cannot save the snapshot.
+    }
+  }
+
   async function refreshTotals(force = false) {
     if (state.summarizing || (!force && Date.now() - state.lastSummary < SUMMARY_MS)) return;
     state.summarizing = true;
+    $("#libraryStats").setAttribute("aria-busy", "true");
     if (!state.totals.size) els.statsNote.textContent = "Counting files in all subfolders…";
     try {
       await drive.walkFolder(rootCrumb, {
@@ -358,6 +385,7 @@ import { createVisitTracker } from "./page-visits.js";
       const total = state.totals.get(ROOT_FOLDER_ID);
       if (total) {
         displayTotals(total);
+        if (latest && !total.incomplete) saveTotals(latest);
 
         const notes = [total.incomplete ? "Some folders couldn’t be counted." : "Totals include all subfolders."];
         if (total.unknown) notes.push(`${formatCount(total.unknown)} ${total.unknown === 1 ? "file has" : "files have"} no size reported by Drive.`);
@@ -963,6 +991,11 @@ import { createVisitTracker } from "./page-visits.js";
   function init() {
     $("#yearNow").textContent = String(new Date().getFullYear());
     $("#openDriveLink").href = driveFolderUrl(rootCrumb);
+    const saved = state.totals.get(ROOT_FOLDER_ID);
+    if (saved) {
+      displayTotals(saved);
+      els.statsNote.textContent = "Showing the last calculated totals while checking Drive…";
+    }
     bindEvents();
     loadFolder(rootCrumb);
   }
