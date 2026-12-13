@@ -890,11 +890,10 @@ button:disabled { opacity: 0.52; cursor: not-allowed; }
   width: 44px;
   height: 44px;
   place-items: center;
-  border: 1px solid var(--line);
   border-radius: 9px;
 }
 
-.footer-links a:hover { border-color: #cbb6e7; }
+.footer-links a:hover { filter: brightness(0.96); }
 .social-icon { display: block; }
 .social-whatsapp { background: #e2f6ee; }
 .social-linkedin { background: #e6f1ff; }
