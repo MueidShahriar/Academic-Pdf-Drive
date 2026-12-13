@@ -3,7 +3,8 @@ const BATCH_URL = "https://www.googleapis.com/batch/drive/v3";
 const FILE_FIELDS = "id,name,mimeType,size,modifiedTime,thumbnailLink,webViewLink,webContentLink,resourceKey,exportLinks,capabilities(canDownload,canListChildren),shortcutDetails(targetId,targetResourceKey)";
 const CACHE_MS = 60_000;
 const STATS_CACHE_MS = 5 * CACHE_MS;
-const SCAN_CONCURRENCY = 20;
+const SCAN_BATCH_SIZE = 20;
+const STATS_PARALLEL_BATCHES = 2;
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 const COUNT_FORMAT = new Intl.NumberFormat();
 
@@ -137,10 +138,10 @@ export function createDriveLibrary(apiKey) {
     const tree = new Map();
     const seen = new Set([root.id]);
     const queue = [root];
-    for (let offset = 0; offset < queue.length;) {
+    const foldersPerWave = SCAN_BATCH_SIZE * (allowPartial ? STATS_PARALLEL_BATCHES : 1);
+
+    async function scanBatch(batch) {
       signal?.throwIfAborted();
-      const batch = queue.slice(offset, offset + SCAN_CONCURRENCY);
-      offset += batch.length;
       const listings = new Map();
       const pending = [];
       for (const folder of batch) {
@@ -171,6 +172,17 @@ export function createDriveLibrary(apiKey) {
         }
       }
       onProgress?.(tree);
+    }
+
+    for (let offset = 0; offset < queue.length;) {
+      const end = Math.min(offset + foldersPerWave, queue.length);
+      const wave = [];
+      while (offset < end) {
+        const next = Math.min(offset + SCAN_BATCH_SIZE, end);
+        wave.push(scanBatch(queue.slice(offset, next)));
+        offset = next;
+      }
+      await Promise.all(wave);
     }
     return tree;
   }

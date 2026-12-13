@@ -10,6 +10,16 @@ import { createVisitTracker } from "./page-visits.js";
     config.ROOT_FOLDER_ID || "1a9IHrGTqGl4M7s4h52KSnGfhD2rAwR6Q";
   const SITE_TITLE = "CSE Resource Hub";
   const ROOT_FOLDER_NAME = config.ROOT_FOLDER_NAME || SITE_TITLE;
+  // Assign each photo to one Drive folder; all other covers use folder-specific artwork.
+  const FOLDER_PHOTOS = new Map([
+    ["1q_Lzfv6i6cFvAGC7z8LMb-X-6NbLVSJT", "year-1"],
+    ["1x4mA2HabZy_FcSqBaC80AoFf_nB19BJf", "year-2"],
+    ["1NQEA1ss6COOvH13yNWoyqW2SFKqD2bva", "year-3"],
+    ["11jUcvS_zfh57lQJ2IM9woPN_ejJCWNq8", "year-4"],
+    ["1rIt77DAbGkq7A9ZGwBYeNe25MHM-PfmS", "class-materials"], // Class Test Questions
+    ["1r7ROrKF30MqQtP_cV_f1vSl10qJKdJIR", "lab-work"], // Embedded Systems Sessional
+  ]);
+  const FOLDER_ART = ["rings", "grid", "bands", "rays"];
   const drive = createDriveLibrary(API_KEY);
   const REFRESH_MS = 60_000;
   const SUMMARY_MS = 5 * REFRESH_MS;
@@ -64,6 +74,7 @@ import { createVisitTracker } from "./page-visits.js";
     previewTrigger: null,
     snapshot: "",
     totals: new Map(),
+    progressTotals: null,
     summarizing: false,
     lastSummary: 0,
     lastSync: 0,
@@ -333,24 +344,25 @@ import { createVisitTracker } from "./page-visits.js";
     state.summarizing = true;
     if (!state.totals.size) els.statsNote.textContent = "Counting files in all subfolders…";
     try {
-      const tree = await drive.walkFolder(rootCrumb, {
+      await drive.walkFolder(rootCrumb, {
         allowPartial: true,
         onProgress: (partialTree) => {
-          if (!state.totals.size && partialTree.get(ROOT_FOLDER_ID)) {
-            displayTotals(summarizeTree(partialTree).get(ROOT_FOLDER_ID), true);
-          }
+          if (!partialTree.get(ROOT_FOLDER_ID)) return;
+          state.progressTotals = summarizeTree(partialTree);
+          if (!state.totals.size) displayTotals(state.progressTotals.get(ROOT_FOLDER_ID), true);
+          els.grid.querySelectorAll("[data-folder-summary]").forEach(populateFolderSummary);
         },
       });
-      if (tree.get(ROOT_FOLDER_ID)) state.totals = summarizeTree(tree);
+      const latest = state.progressTotals;
+      if (latest) state.totals = latest;
       const total = state.totals.get(ROOT_FOLDER_ID);
       if (total) {
         displayTotals(total);
 
         const notes = [total.incomplete ? "Some folders couldn’t be counted." : "Totals include all subfolders."];
         if (total.unknown) notes.push(`${formatCount(total.unknown)} ${total.unknown === 1 ? "file has" : "files have"} no size reported by Drive.`);
-        if (!tree.get(ROOT_FOLDER_ID)) notes[0] = "Showing the last calculated totals.";
+        if (!latest) notes[0] = "Showing the last calculated totals.";
         els.statsNote.textContent = notes.join(" ");
-        els.grid.querySelectorAll("[data-folder-summary]").forEach(populateFolderSummary);
       } else {
         els.statsNote.textContent = "Library totals couldn’t be loaded.";
       }
@@ -358,8 +370,10 @@ import { createVisitTracker } from "./page-visits.js";
       els.statsNote.textContent = state.totals.size ? "Showing the last calculated totals." : "Library totals couldn’t be loaded.";
     } finally {
       $("#libraryStats").setAttribute("aria-busy", "false");
+      state.progressTotals = null;
       state.summarizing = false;
       state.lastSummary = Date.now();
+      els.grid.querySelectorAll("[data-folder-summary]").forEach(populateFolderSummary);
     }
   }
 
@@ -371,8 +385,13 @@ import { createVisitTracker } from "./page-visits.js";
   }
 
   function populateFolderSummary(summary) {
-    const stats = state.totals.get(summary.dataset.folderSummary);
-    if (!stats) return;
+    const id = summary.dataset.folderSummary;
+    const progress = state.progressTotals?.get(id);
+    const stats = progress && !progress.incomplete ? progress : state.totals.get(id);
+    if (!stats) {
+      summary.textContent = state.summarizing ? "Counting files…" : "Study folder";
+      return;
+    }
     if (stats.incomplete && !stats.files && !stats.folders) {
       summary.textContent = "Folder totals unavailable";
       return;
@@ -441,22 +460,21 @@ import { createVisitTracker } from "./page-visits.js";
     return files;
   }
 
-  function getFolderCover(folder) {
-    const name = folder.name || "";
-    const year = name.match(/^([1-4])(?:st|nd|rd|th)?[\s_-]+year\b/i) || name.match(/^year[\s_-]+([1-4])\b/i);
-    if (year) return `assets/folders/year-${year[1]}.webp`;
-    if (/\b(last|final) year\b|\b(thesis|capstone|project)\b/i.test(name)) return "assets/folders/year-4.webp";
-    if (/\b(networks?|cloud|distributed)\b/i.test(name)) return "assets/folders/year-3.webp";
-    if (/\b(data structures?|algorithms?|database|systems?|hardware)\b/i.test(name)) return "assets/folders/year-2.webp";
-    if (/\b(programming|fundamentals|intro(?:duction)?)\b/i.test(name)) return "assets/folders/year-1.webp";
-    return "";
+  function styleFolderCover(card, visual, id, position) {
+    const seed = [...id].reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 16777619), 2166136261) >>> 0;
+    card.style.setProperty("--folder-hue", (264 + position * 137.508) % 360);
+    visual.dataset.folderArt = FOLDER_ART[seed % FOLDER_ART.length];
+    visual.style.setProperty("--cover-angle", `${20 + (seed >>> 2) % 145}deg`);
+    visual.style.setProperty("--cover-x", `${32 + (seed >>> 10) % 48}%`);
+    visual.style.setProperty("--cover-y", `${20 + (seed >>> 18) % 61}%`);
+    visual.style.setProperty("--cover-step", `${18 + (seed >>> 25) % 24}px`);
   }
 
   function addThumbnail(visual, file, kind) {
     if (state.view !== "grid") return;
-    const isFolder = kind === "folder";
+    const photo = FOLDER_PHOTOS.get(file.id);
     const alternate = kind === "image" ? drive.mediaUrl(file) : "";
-    const source = (isFolder ? getFolderCover(file) : file.thumbnailLink) || alternate;
+    const source = kind === "folder" ? (photo && `assets/folders/${photo}.webp`) : (file.thumbnailLink || alternate);
     if (!source) return;
 
     const img = document.createElement("img");
@@ -473,7 +491,7 @@ import { createVisitTracker } from "./page-visits.js";
     visual.append(img);
   }
 
-  function createFileCard(file) {
+  function createFileCard(file, folderPosition) {
     const kind = getKind(file);
     const isFolder = kind === "folder";
     const name = file.name || "Untitled file";
@@ -483,6 +501,7 @@ import { createVisitTracker } from "./page-visits.js";
     const visual = document.createElement("div");
     visual.className = "card-visual";
     visual.setAttribute("aria-hidden", "true");
+    if (isFolder) styleFolderCover(card, visual, file.id, folderPosition);
 
     const mark = document.createElement("span");
     mark.className = "file-type-mark";
@@ -509,7 +528,6 @@ import { createVisitTracker } from "./page-visits.js";
     meta.className = "file-meta";
     if (isFolder) {
       meta.dataset.folderSummary = file.id;
-      meta.textContent = "Study folder";
       populateFolderSummary(meta);
     } else {
       meta.textContent = [typeLabel(file), formatBytes(file.size)].filter(Boolean).join(" · ");
@@ -608,8 +626,12 @@ import { createVisitTracker } from "./page-visits.js";
       return;
     }
     const fragment = document.createDocumentFragment();
+    // Use the unfiltered Drive order so searching or sorting doesn't recolor folders.
+    const folderPositions = new Map(state.files
+      .filter((file) => getKind(file) === "folder")
+      .map((file, index) => [file.id, index]));
     files.forEach((file, index) => {
-      const card = createFileCard(file);
+      const card = createFileCard(file, folderPositions.get(file.id));
       if (animate && index < 8) {
         card.classList.add("card-enter");
         card.style.setProperty("--card-delay", `${index * 32}ms`);
