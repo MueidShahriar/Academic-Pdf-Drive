@@ -1,0 +1,45 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "resourceHubVisits": {
+      "site": {
+        ".read": true,
+        ".write": "auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && newData.isNumber()",
+        ".validate": "(!data.exists() && newData.val() === 1) || (data.isNumber() && newData.val() === data.val() + 1)"
+      },
+      "pages": {
+        "$page": {
+          ".read": true,
+          ".write": "auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && $page.matches(/^[A-Za-z0-9_-]{1,128}$/) && newData.isNumber()",
+          ".validate": "(!data.exists() && newData.val() === 1) || (data.isNumber() && newData.val() === data.val() + 1)"
+        }
+      },
+      "days": {
+        "$day": {
+          ".read": true,
+          ".write": "auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && $day.matches(/^\\d{4}-\\d{2}-\\d{2}$/) && newData.isNumber()",
+          ".validate": "(!data.exists() && newData.val() === 1) || (data.isNumber() && newData.val() === data.val() + 1)"
+        }
+      },
+      "presence": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider === 'anonymous'",
+        "$uid": {
+          "$tab": {
+            ".write": "auth != null && auth.token.firebase.sign_in_provider === 'anonymous' && auth.uid === $uid && $tab.matches(/^[a-f0-9]{32}$/)",
+            ".validate": "newData.hasChildren(['page','seenAt'])",
+            "page": {
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,128}$/)"
+            },
+            "seenAt": {
+              ".validate": "newData.isNumber() && newData.val() >= now - 15000 && newData.val() <= now + 1000"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    }
+  }
+}

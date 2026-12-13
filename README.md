@@ -19,6 +19,7 @@ Browse lecture notes, slides, books, diagrams and recordings in the same folder 
 | See how much is available | The overview counts all visible files and folders under the shared root. Folder cards show their nested file count and size. Size totals use the bytes reported by Drive, not estimated ZIP sizes. |
 | Download a folder | Select **Download folder**, wait for the ZIP, then select **Save ZIP**. The archive preserves nested folders, including empty ones. |
 | See a recent upload | Keep the page open: it checks the active folder about once a minute while visible. Use the refresh button for an immediate check of that folder. |
+| See page activity | The **Page visits** panel shows views for the current folder, views across the website, today's views, and recently active tabs from Firebase Realtime Database. |
 
 Temporary in-memory archives are limited to **128 MB** to protect phone memory. Larger folders can stream directly to a ZIP on disk in browsers with a save-file picker, such as desktop Chrome and Edge. On browsers without a save-file picker, or when Drive won’t export a file, choose **Open in Google Drive** and select **Download** there. Google Docs, Sheets, Slides and Drawings are exported as PDF, XLSX, PPTX and PNG when available. A Drive shortcut is archived as a link, not a copy of its target. The site does not silently omit files from a failed ZIP.
 
@@ -56,6 +57,14 @@ Import the repository with the **Other** framework preset, no build command, and
 | A public folder or file doesn’t show up | Verify that the item is under the configured root and can be opened in a private window without signing in. Use the refresh button after changing Drive sharing. |
 | A video has no preview or a ZIP fails | Drive may still be processing the file, the browser may not support its codec, or the owner may have disabled downloads. Try **Open in Drive**. |
 
+### Enable live Page Visits
+
+Page Visits uses **Firebase Realtime Database** in `all-academic-pdf`. Its database URL is set in [firebase-config.js](firebase-config.js). Enable **Anonymous** in Firebase Console → **Authentication → Sign-in method**, then publish [database.rules.json](database.rules.json) to the default Realtime Database. The rules allow read-only public totals, limited counter increments, and per-visitor presence writes. If deploying against a database with other apps' data, merge the `resourceHubVisits` rules rather than replacing unrelated rules.
+
+For a new setup, sign in to the Firebase CLI and run `firebase deploy --only database --project all-academic-pdf`. The browser SDK is already bundled for static hosting. If you change the SDK dependency or its exports, rebuild it with `npm ci` followed by `npm run build:firebase`.
+
+The counter treats each opened folder as a page, uses Bangladesh time for **Today**, and estimates online tabs from activity in the last two minutes. It does not need Google Analytics or Vercel environment variables. If Firebase is unavailable, the Drive library still works independently.
+
 ## Project layout
 
 ```text
@@ -64,6 +73,9 @@ styles.css         Responsive purple-and-white theme
 app.js             Browsing, filters, previews and refresh
 drive-library.js   Drive API, pagination and recursive totals
 folder-download.js Client-side folder ZIP creation
+page-visits.js     Page views and online presence updates
+firebase-config.js Firebase web app and database endpoint
+database.rules.json Anonymous counter and presence rules
 config.js          Browser key and shared root settings
 assets/            WebP covers and the bundled ZIP64 writer
 ```
@@ -72,6 +84,6 @@ assets/            WebP covers and the bundled ZIP64 writer
 
 **Md. Mueid Shahriar** · CSE-16th
 
-[WhatsApp · 01712460423](https://wa.me/mueid?s=t) · [LinkedIn](https://www.linkedin.com/in/mueid16/) · [GitHub](https://github.com/MueidShahriar)
+[<img src="assets/contact/whatsapp.svg" width="17" height="17" alt="" /> WhatsApp · 01712460423](https://wa.me/mueid?s=t) · [<img src="assets/contact/linkedin.svg" width="17" height="17" alt="" /> LinkedIn](https://www.linkedin.com/in/mueid16/) · [<img src="assets/contact/github.svg" width="17" height="17" alt="" /> GitHub](https://github.com/MueidShahriar)
 
 ZIP support uses [zip.js 2.25.1](https://github.com/gildas-lormeau/zip.js) ([BSD-3-Clause license](assets/vendor/zip.LICENSE)).

@@ -1,4 +1,5 @@
 import { BROWSER_ZIP_BYTES, createDriveLibrary, formatCount, safeDownloadName, summarizeTree, workspaceExports } from "./drive-library.js";
+import { createVisitTracker } from "./page-visits.js";
 
 (() => {
   "use strict";
@@ -22,6 +23,8 @@ import { BROWSER_ZIP_BYTES, createDriveLibrary, formatCount, safeDownloadName, s
   });
 
   const $ = (selector) => document.querySelector(selector);
+  const visitPanel = $("#pageVisits");
+  const visits = visitPanel ? createVisitTracker(visitPanel) : null;
   const els = {
     grid: $("#resourceGrid"),
     search: $("#searchInput"),
@@ -249,6 +252,7 @@ import { BROWSER_ZIP_BYTES, createDriveLibrary, formatCount, safeDownloadName, s
   }
 
   async function loadFolder(folder, { background = false, fresh = false } = {}) {
+    visits?.setPage(folder.id === ROOT_FOLDER_ID ? "library" : folder.id);
     if (setupRequired) return showDriveError(folder);
 
     state.request?.abort();
@@ -329,14 +333,18 @@ import { BROWSER_ZIP_BYTES, createDriveLibrary, formatCount, safeDownloadName, s
     state.summarizing = true;
     if (!state.totals.size) els.statsNote.textContent = "Counting files in all subfolders…";
     try {
-      const tree = await drive.walkFolder(rootCrumb, { allowPartial: true });
+      const tree = await drive.walkFolder(rootCrumb, {
+        allowPartial: true,
+        onProgress: (partialTree) => {
+          if (!state.totals.size && partialTree.get(ROOT_FOLDER_ID)) {
+            displayTotals(summarizeTree(partialTree).get(ROOT_FOLDER_ID), true);
+          }
+        },
+      });
       if (tree.get(ROOT_FOLDER_ID)) state.totals = summarizeTree(tree);
       const total = state.totals.get(ROOT_FOLDER_ID);
       if (total) {
-        const suffix = total.incomplete ? "+" : "";
-        els.folderCount.textContent = formatCount(total.folders) + suffix;
-        els.fileCount.textContent = formatCount(total.files) + suffix;
-        els.storageCount.textContent = total.files && total.unknown === total.files ? "—" : formatBytes(total.bytes);
+        displayTotals(total);
 
         const notes = [total.incomplete ? "Some folders couldn’t be counted." : "Totals include all subfolders."];
         if (total.unknown) notes.push(`${formatCount(total.unknown)} ${total.unknown === 1 ? "file has" : "files have"} no size reported by Drive.`);
@@ -346,11 +354,20 @@ import { BROWSER_ZIP_BYTES, createDriveLibrary, formatCount, safeDownloadName, s
       } else {
         els.statsNote.textContent = "Library totals couldn’t be loaded.";
       }
+    } catch {
+      els.statsNote.textContent = state.totals.size ? "Showing the last calculated totals." : "Library totals couldn’t be loaded.";
     } finally {
       $("#libraryStats").setAttribute("aria-busy", "false");
       state.summarizing = false;
       state.lastSummary = Date.now();
     }
+  }
+
+  function displayTotals(total, counting = false) {
+    const suffix = counting || total.incomplete ? "+" : "";
+    els.folderCount.textContent = formatCount(total.folders) + suffix;
+    els.fileCount.textContent = formatCount(total.files) + suffix;
+    els.storageCount.textContent = (total.files && total.unknown === total.files) || (counting && !total.bytes) ? "—" : formatBytes(total.bytes);
   }
 
   function populateFolderSummary(summary) {
@@ -613,7 +630,7 @@ import { BROWSER_ZIP_BYTES, createDriveLibrary, formatCount, safeDownloadName, s
     const crumb = { id: folder.id, name: folder.name || "Folder", resourceKey: folder.resourceKey };
     state.breadcrumbs.push(crumb);
     resetSelection();
-    loadFolder(crumb);
+    loadFolder(crumb, { fresh: true });
     els.library.scrollIntoView();
     els.library.focus({ preventScroll: true });
   }
@@ -899,7 +916,7 @@ import { BROWSER_ZIP_BYTES, createDriveLibrary, formatCount, safeDownloadName, s
     els.archive.addEventListener("click", (event) => {
       if (event.target === els.archive) els.archive.close();
     });
-    window.setInterval(refreshIfStale, REFRESH_MS);
+    window.setInterval(refreshIfStale, REFRESH_MS / 4);
     document.addEventListener("visibilitychange", refreshIfStale);
     document.addEventListener("keydown", (event) => {
       const hasModifier = event.ctrlKey || event.metaKey || event.altKey;

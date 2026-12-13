@@ -1,0 +1,15 @@
+{
+  "name": "cse-resource-hub",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:firebase": "esbuild firebase-sdk.js --bundle --format=esm --platform=browser --target=es2020 --minify --legal-comments=inline --outfile=assets/vendor/firebase-visits.mjs"
+  },
+  "dependencies": {
+    "firebase": "13.5.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

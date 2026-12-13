@@ -89,79 +89,63 @@
       <path d="M20 4v5h-5M4.7 9a8 8 0 0 1 13-3L20 9M4 20v-5h5m10.3 0a8 8 0 0 1-13 3L4 15" />
     </symbol>
     <symbol id="icon-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7z" fill="currentColor" /></symbol>
+    <symbol id="icon-eye" viewBox="0 0 24 24"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="icon-trending" viewBox="0 0 24 24"><path d="m4 17 6-6 4 4 6-8m-5 0h5v5"/></symbol>
   </svg>
 
   <a class="skip-link" href="#resources">Skip to resources</a>
-  <div class="app-shell">
-    <aside class="sidebar">
-      <a class="brand" href="#top" aria-label="CSE Resource Hub home">
-        <span class="brand-mark"><svg aria-hidden="true">
-            <use href="#icon-books" />
-          </svg></span>
-        <strong>CSE Resource Hub</strong>
-      </a>
+  <div class="app-shell" id="top">
+    <header class="site-navbar">
+      <div class="topbar">
+        <a class="brand" href="#top" aria-label="CSE Resource Hub home">
+          <span class="brand-mark"><svg aria-hidden="true"><use href="#icon-books" /></svg></span>
+          <strong>CSE Resource Hub</strong>
+        </a>
 
-      <nav class="sidebar-nav" aria-label="Resource categories">
-        <p class="sidebar-label">Browse library</p>
-        <button class="nav-item active" id="homeNav" type="button" aria-pressed="true">
-          <svg aria-hidden="true">
-            <use href="#icon-grid" />
-          </svg> All resources
-        </button>
-        <button class="nav-item" data-filter="folder" type="button" aria-pressed="false">
-          <svg aria-hidden="true">
-            <use href="#icon-folder" />
-          </svg> Folders
-        </button>
-        <button class="nav-item" data-filter="pdf" type="button" aria-pressed="false">
-          <svg aria-hidden="true">
-            <use href="#icon-file" />
-          </svg> PDF documents
-        </button>
-        <button class="nav-item" data-filter="document" type="button" aria-pressed="false">
-          <svg aria-hidden="true">
-            <use href="#icon-stack" />
-          </svg> Documents
-        </button>
-        <button class="nav-item" data-filter="image" type="button" aria-pressed="false">
-          <svg aria-hidden="true">
-            <use href="#icon-image" />
-          </svg> Images
-        </button>
-        <button class="nav-item" data-filter="video" type="button" aria-pressed="false">
-          <svg aria-hidden="true">
-            <use href="#icon-video" />
-          </svg> Videos
-        </button>
-      </nav>
+        <nav class="category-nav" aria-label="Resource categories">
+          <button class="nav-item active" id="homeNav" type="button" aria-pressed="true">
+            <svg aria-hidden="true">
+              <use href="#icon-grid" />
+            </svg> All resources
+          </button>
+          <button class="nav-item" data-filter="folder" type="button" aria-pressed="false">
+            <svg aria-hidden="true">
+              <use href="#icon-folder" />
+            </svg> Folders
+          </button>
+          <button class="nav-item" data-filter="pdf" type="button" aria-pressed="false">
+            <svg aria-hidden="true">
+              <use href="#icon-file" />
+            </svg> PDFs
+          </button>
+          <button class="nav-item" data-filter="document" type="button" aria-pressed="false">
+            <svg aria-hidden="true">
+              <use href="#icon-stack" />
+            </svg> Documents
+          </button>
+          <button class="nav-item" data-filter="image" type="button" aria-pressed="false">
+            <svg aria-hidden="true">
+              <use href="#icon-image" />
+            </svg> Images
+          </button>
+          <button class="nav-item" data-filter="video" type="button" aria-pressed="false">
+            <svg aria-hidden="true">
+              <use href="#icon-video" />
+            </svg> Videos
+          </button>
+        </nav>
 
-      <div class="sidebar-bottom"><svg aria-hidden="true">
-          <use href="#icon-globe" />
-        </svg> Public resource library</div>
-    </aside>
+        <a class="drive-link" id="openDriveLink"
+          href="https://drive.google.com/drive/folders/1a9IHrGTqGl4M7s4h52KSnGfhD2rAwR6Q?usp=share_link" target="_blank"
+          rel="noopener noreferrer" aria-label="Open in Google Drive">
+          <span class="drive-label">Open in Google Drive</span><span class="drive-label-compact">Google Drive</span>
+          <svg aria-hidden="true"><use href="#icon-external" /></svg>
+        </a>
+      </div>
+    </header>
 
-    <main class="main-content" id="top">
+    <main class="main-content">
       <div class="content-wrap">
-        <header class="topbar">
-          <span class="topbar-location"><svg aria-hidden="true">
-              <use href="#icon-books" />
-            </svg> Library</span>
-          <a class="brand mobile-brand" href="#top" aria-label="CSE Resource Hub home">
-            <span class="brand-mark"><svg aria-hidden="true">
-                <use href="#icon-books" />
-              </svg></span>
-            <strong>CSE Resource Hub</strong>
-          </a>
-          <a class="drive-link" id="openDriveLink"
-            href="https://drive.google.com/drive/folders/1a9IHrGTqGl4M7s4h52KSnGfhD2rAwR6Q?usp=share_link"
-            target="_blank" rel="noopener noreferrer" aria-label="Open in Google Drive">
-            <span class="drive-label">Open in Google Drive</span><span class="drive-label-compact">Google
-              Drive</span><svg aria-hidden="true">
-              <use href="#icon-external" />
-            </svg>
-          </a>
-        </header>
-
         <section class="welcome-section" aria-labelledby="welcomeTitle">
           <div class="welcome-copy">
             <p class="cohort">B.Sc. in CSE <span>·</span> Fall 2022 <span>·</span> 16th Batch</p>
@@ -265,15 +249,31 @@
           </div>
         </section>
 
+        <section class="page-visits" id="pageVisits" aria-labelledby="pageVisitsTitle" data-visit-state="loading">
+          <header class="page-visits-header">
+            <h2 id="pageVisitsTitle">Page visits</h2>
+            <div class="visit-presence" title="Activity in the last two minutes">
+              <span class="visit-state"><i aria-hidden="true"></i><span data-visit-status role="status">Checking live activity</span></span>
+              <span><strong data-visit-field="siteOnline">—</strong> online now</span>
+              <span><strong data-visit-field="pageOnline">—</strong> on this page</span>
+            </div>
+          </header>
+          <div class="visit-metrics">
+            <div class="visit-metric"><span class="visit-icon visit-icon-page" aria-hidden="true"><svg><use href="#icon-eye" /></svg></span><div><span class="visit-label">This page</span><strong data-visit-field="pageViews">—</strong></div></div>
+            <div class="visit-metric"><span class="visit-icon visit-icon-site" aria-hidden="true"><svg><use href="#icon-globe" /></svg></span><div><span class="visit-label">Website</span><strong data-visit-field="siteViews">—</strong></div></div>
+            <div class="visit-metric"><span class="visit-icon visit-icon-today" aria-hidden="true"><svg><use href="#icon-trending" /></svg></span><div><span class="visit-label">Today</span><strong data-visit-field="todayViews">—</strong></div></div>
+          </div>
+        </section>
+
         <footer class="footer">
           <div class="footer-credit">
             <span class="brand-mark" aria-hidden="true"><svg><use href="#icon-books" /></svg></span>
             <div><small>Developed by</small><strong>Md. Mueid Shahriar</strong><span>CSE-16th</span></div>
           </div>
           <nav class="footer-links" aria-label="Contact the developer">
-            <a href="https://wa.me/mueid?s=t" target="_blank" rel="noopener noreferrer">WhatsApp <span class="contact-number">01712460423</span></a>
-            <a href="https://www.linkedin.com/in/mueid16/" target="_blank" rel="noopener noreferrer">LinkedIn <svg aria-hidden="true"><use href="#icon-external" /></svg></a>
-            <a href="https://github.com/MueidShahriar" target="_blank" rel="noopener noreferrer">GitHub <svg aria-hidden="true"><use href="#icon-external" /></svg></a>
+            <a class="social-whatsapp" href="https://wa.me/mueid?s=t" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" title="WhatsApp"><img class="social-icon" src="assets/contact/whatsapp.svg" width="22" height="22" alt="" /></a>
+            <a class="social-linkedin" href="https://www.linkedin.com/in/mueid16/" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn" title="LinkedIn"><img class="social-icon" src="assets/contact/linkedin.svg" width="22" height="22" alt="" /></a>
+            <a class="social-github" href="https://github.com/MueidShahriar" target="_blank" rel="noopener noreferrer" aria-label="GitHub" title="GitHub"><img class="social-icon" src="assets/contact/github.svg" width="22" height="22" alt="" /></a>
           </nav>
           <div class="footer-bottom"><span>© <span id="yearNow"></span> CSE Resource Hub</span><span>Files hosted on Google Drive</span></div>
         </footer>
