@@ -885,13 +885,15 @@ button:disabled { opacity: 0.52; cursor: not-allowed; }
   place-items: center;
   border: 0;
   border-radius: 8px;
-  background: var(--accent-soft);
+  outline: none;
   box-shadow: none;
 }
 
+.social-whatsapp { background: #e2f6ee; }
+.social-linkedin { background: #e6f1ff; }
+.social-github { background: #efeaf5; }
 .footer-links a:hover { filter: brightness(0.96); }
-.footer-links a:focus-visible { outline: none; background: var(--accent); }
-.footer-links a:focus-visible .social-icon { filter: brightness(0) invert(1); }
+.footer-links a:focus-visible { background: #dbc5f5; }
 .social-icon { display: block; width: 20px; height: 20px; }
 .footer-bottom {
   grid-area: details;
