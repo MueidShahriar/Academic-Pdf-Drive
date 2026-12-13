@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#132c25" />
+  <meta name="description" content="Class notes, lecture slides and books for B.Sc. in CSE, Fall 2022, 16th Batch." />
+  <title>CSE Resource Hub</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400..800&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="config.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-books" viewBox="0 0 24 24">
+      <path d="M4 4h4v16H4zM8 4h4v16H8zM14 5l4-1 4 15-4 1zM4 8h8M4 16h8" />
+    </symbol>
+    <symbol id="icon-grid" viewBox="0 0 24 24">
+      <rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1" />
+      <rect x="14" y="3.5" width="6.5" height="6.5" rx="1" />
+      <rect x="3.5" y="14" width="6.5" height="6.5" rx="1" />
+      <rect x="14" y="14" width="6.5" height="6.5" rx="1" />
+    </symbol>
+    <symbol id="icon-list" viewBox="0 0 24 24">
+      <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" />
+    </symbol>
+    <symbol id="icon-folder" viewBox="0 0 24 24">
+      <path d="M3.5 7A2 2 0 0 1 5.5 5h4L12 7.5h6.5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+    </symbol>
+    <symbol id="icon-file" viewBox="0 0 24 24">
+      <path
+        d="M7 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5ZM14 3.5V8h4.5M9 12h6M9 16h6" />
+    </symbol>
+    <symbol id="icon-stack" viewBox="0 0 24 24">
+      <rect x="4" y="6" width="13" height="14" rx="1.5" />
+      <path d="M8 3h11a1 1 0 0 1 1 1v12M8 10h5M8 14h5" />
+    </symbol>
+    <symbol id="icon-image" viewBox="0 0 24 24">
+      <rect x="3.5" y="4" width="17" height="16" rx="2" />
+      <circle cx="9" cy="9" r="1.7" />
+      <path d="m4 17 5.5-5 3.2 3 2.3-2 5 4" />
+    </symbol>
+    <symbol id="icon-video" viewBox="0 0 24 24">
+      <rect x="3" y="5" width="13" height="14" rx="2" />
+      <path d="m16 10 5-3v10l-5-3z" />
+    </symbol>
+    <symbol id="icon-storage" viewBox="0 0 24 24">
+      <rect x="3.5" y="5" width="17" height="6" rx="1.5" />
+      <rect x="3.5" y="13" width="17" height="6" rx="1.5" />
+      <path d="M7.5 8h.01m-.01 8h.01" />
+    </symbol>
+    <symbol id="icon-globe" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M3.5 12h17M12 3.5a13 13 0 0 1 0 17 13 13 0 0 1 0-17Z" />
+    </symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24">
+      <circle cx="10.5" cy="10.5" r="6" />
+      <path d="m15 15 4.5 4.5" />
+    </symbol>
+    <symbol id="icon-external" viewBox="0 0 24 24">
+      <path d="M14 4h6v6M20 4l-9 9M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" />
+    </symbol>
+    <symbol id="icon-down" viewBox="0 0 24 24">
+      <path d="M12 4v15m-5.5-5.5L12 19l5.5-5.5" />
+    </symbol>
+    <symbol id="icon-right" viewBox="0 0 24 24">
+      <path d="M4 12h15m-5.5-5.5L19 12l-5.5 5.5" />
+    </symbol>
+    <symbol id="icon-chevron" viewBox="0 0 24 24">
+      <path d="m7 10 5 5 5-5" />
+    </symbol>
+    <symbol id="icon-download" viewBox="0 0 24 24">
+      <path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4 17v3h16v-3" />
+    </symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24">
+      <path d="m6 6 12 12M18 6 6 18" />
+    </symbol>
+    <symbol id="icon-cloud-off" viewBox="0 0 24 24">
+      <path d="M20 16a4 4 0 0 0-2.5-7.1h-1A5.5 5.5 0 0 0 8.8 6M7 8.8a4.1 4.1 0 0 0 1 8.1h8M4 4l16 16" />
+    </symbol>
+  </svg>
+
+  <a class="skip-link" href="#resources">Skip to resources</a>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#top" aria-label="CSE Resource Hub home">
+        <span class="brand-mark"><svg aria-hidden="true">
+            <use href="#icon-books" />
+          </svg></span>
+        <strong>CSE Resource Hub</strong>
+      </a>
+
+      <nav class="sidebar-nav" aria-label="Resource categories">
+        <p class="sidebar-label">Browse library</p>
+        <button class="nav-item active" id="homeNav" type="button" aria-pressed="true">
+          <svg aria-hidden="true">
+            <use href="#icon-grid" />
+          </svg> All resources
+        </button>
+        <button class="nav-item" data-filter="folder" type="button" aria-pressed="false">
+          <svg aria-hidden="true">
+            <use href="#icon-folder" />
+          </svg> Folders
+        </button>
+        <button class="nav-item" data-filter="pdf" type="button" aria-pressed="false">
+          <svg aria-hidden="true">
+            <use href="#icon-file" />
+          </svg> PDF documents
+        </button>
+        <button class="nav-item" data-filter="document" type="button" aria-pressed="false">
+          <svg aria-hidden="true">
+            <use href="#icon-stack" />
+          </svg> Documents
+        </button>
+        <button class="nav-item" data-filter="image" type="button" aria-pressed="false">
+          <svg aria-hidden="true">
+            <use href="#icon-image" />
+          </svg> Images
+        </button>
+        <button class="nav-item" data-filter="video" type="button" aria-pressed="false">
+          <svg aria-hidden="true">
+            <use href="#icon-video" />
+          </svg> Videos
+        </button>
+      </nav>
+
+      <div class="sidebar-bottom"><svg aria-hidden="true">
+          <use href="#icon-globe" />
+        </svg> Public resource library</div>
+    </aside>
+
+    <main class="main-content" id="top">
+      <div class="content-wrap">
+        <header class="topbar">
+          <span class="topbar-location"><svg aria-hidden="true">
+              <use href="#icon-books" />
+            </svg> Library</span>
+          <a class="brand mobile-brand" href="#top" aria-label="CSE Resource Hub home">
+            <span class="brand-mark"><svg aria-hidden="true">
+                <use href="#icon-books" />
+              </svg></span>
+            <strong>CSE Resource Hub</strong>
+          </a>
+          <a class="drive-link" id="openDriveLink"
+            href="https://drive.google.com/drive/folders/1a9IHrGTqGl4M7s4h52KSnGfhD2rAwR6Q?usp=share_link"
+            target="_blank" rel="noopener noreferrer" aria-label="Open in Google Drive">
+            <span class="drive-label">Open in Google Drive</span><span class="drive-label-compact">Google
+              Drive</span><svg aria-hidden="true">
+              <use href="#icon-external" />
+            </svg>
+          </a>
+        </header>
+
+        <section class="welcome-section" aria-labelledby="welcomeTitle">
+          <div class="welcome-copy">
+            <p class="cohort">B.Sc. in CSE <span>·</span> Fall 2022 <span>·</span> 16th Batch</p>
+            <h1 id="welcomeTitle">Study resource <em>library</em></h1>
+            <p class="welcome-description">Find class notes, lecture slides, books and other study materials shared by
+              your batch.</p>
+            <a class="browse-link" href="#resources">Browse resources <svg aria-hidden="true">
+                <use href="#icon-down" />
+              </svg></a>
+          </div>
+        </section>
+
+        <section class="stats-grid" aria-label="Current folder overview">
+          <article class="stat-card">
+            <span class="stat-icon stat-folders"><svg aria-hidden="true">
+                <use href="#icon-folder" />
+              </svg></span>
+            <div><span class="stat-label">Folders</span><strong id="folderCount">—</strong></div>
+          </article>
+          <article class="stat-card">
+            <span class="stat-icon stat-files"><svg aria-hidden="true">
+                <use href="#icon-file" />
+              </svg></span>
+            <div><span class="stat-label">Files</span><strong id="fileCount">—</strong></div>
+          </article>
+          <article class="stat-card">
+            <span class="stat-icon stat-storage"><svg aria-hidden="true">
+                <use href="#icon-storage" />
+              </svg></span>
+            <div><span class="stat-label">Known file size</span><strong id="storageCount">—</strong></div>
+          </article>
+        </section>
+
+        <section class="library-section" id="resources" aria-labelledby="resourcesTitle" tabindex="-1">
+          <div class="section-heading">
+            <h2 id="resourcesTitle">Browse resources</h2>
+            <div class="connection-status is-loading" id="connectionStatus" role="status">
+              <span class="status-dot"></span><span id="statusText">Connecting to Drive</span>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <label class="search-box">
+              <svg aria-hidden="true">
+                <use href="#icon-search" />
+              </svg>
+              <input id="searchInput" type="search" placeholder="Search in this folder…"
+                aria-label="Search in this folder" autocomplete="off" />
+              <kbd aria-hidden="true">/</kbd>
+            </label>
+            <div class="toolbar-controls">
+              <label class="sort-control">
+                <span>Sort:</span>
+                <select id="sortSelect" aria-label="Sort resources">
+                  <option value="name">Name</option>
+                  <option value="modified">Last modified</option>
+                  <option value="type">File type</option>
+                </select>
+                <svg aria-hidden="true">
+                  <use href="#icon-chevron" />
+                </svg>
+              </label>
+              <div class="view-toggle" role="group" aria-label="View mode">
+                <button class="view-button active" id="gridViewBtn" type="button" aria-label="Grid view"
+                  aria-pressed="true" title="Grid view"><svg aria-hidden="true">
+                    <use href="#icon-grid" />
+                  </svg></button>
+                <button class="view-button" id="listViewBtn" type="button" aria-label="List view" aria-pressed="false"
+                  title="List view"><svg aria-hidden="true">
+                    <use href="#icon-list" />
+                  </svg></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="filter-row" role="group" aria-label="Filter resources">
+            <button class="filter-chip active" data-filter="all" type="button" aria-pressed="true">All
+              resources</button>
+            <button class="filter-chip" data-filter="folder" type="button" aria-pressed="false">Folders</button>
+            <button class="filter-chip" data-filter="pdf" type="button" aria-pressed="false">PDFs</button>
+            <button class="filter-chip" data-filter="document" type="button" aria-pressed="false">Documents</button>
+            <button class="filter-chip" data-filter="image" type="button" aria-pressed="false">Images</button>
+            <button class="filter-chip" data-filter="video" type="button" aria-pressed="false">Videos</button>
+          </div>
+
+          <div class="breadcrumb-row">
+            <nav class="breadcrumbs" id="breadcrumbs" aria-label="Folder location"><span class="crumb-current"
+                aria-current="location">All resources</span></nav>
+            <span class="item-count" id="itemCount" role="status">Loading resources…</span>
+          </div>
+
+          <div class="resource-grid" id="resourceGrid" aria-busy="true">
+            <div class="loading-state"><span class="loader" aria-hidden="true"></span><strong>Loading
+                resources</strong><span>Getting files from Google Drive…</span></div>
+          </div>
+        </section>
+
+        <footer class="footer"><span>© <span id="yearNow"></span> CSE Resource Hub</span><span>Files hosted on Google
+            Drive</span></footer>
+      </div>
+    </main>
+  </div>
+
+  <dialog class="preview-dialog" id="previewModal" aria-labelledby="previewTitle">
+    <div class="preview-panel">
+      <header class="preview-header">
+        <div class="preview-file-heading">
+          <div class="preview-file-icon" id="previewFileIcon" aria-hidden="true">FILE</div>
+          <div>
+            <h2 id="previewTitle">File preview</h2>
+            <p id="previewMeta">Google Drive preview</p>
+          </div>
+        </div>
+        <div class="preview-actions">
+          <a class="preview-open-drive" id="previewOpenDrive" href="#" target="_blank" rel="noopener noreferrer">Open in
+            Drive <svg aria-hidden="true">
+              <use href="#icon-external" />
+            </svg></a>
+          <button class="icon-button" id="closePreview" type="button" aria-label="Close preview" autofocus><svg
+              aria-hidden="true">
+              <use href="#icon-close" />
+            </svg></button>
+        </div>
+      </header>
+      <div class="preview-body"><iframe id="previewFrame" title="Google Drive file preview" allow="autoplay"
+          referrerpolicy="no-referrer-when-downgrade"></iframe></div>
+      <footer class="preview-footer">
+        <span>Preview provided by Google Drive</span>
+        <a id="previewDownload" href="#" target="_blank" rel="noopener noreferrer" class="primary-button">Download file
+          <svg aria-hidden="true">
+            <use href="#icon-download" />
+          </svg></a>
+      </footer>
+    </div>
+  </dialog>
+</body>
+
+</html>
