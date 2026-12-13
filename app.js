@@ -210,11 +210,11 @@ import { createVisitTracker } from "./page-visits.js";
     return destination.href;
   }
 
-  function setStatus(text, mode = "connected") {
-    els.status.classList.remove("is-error", "is-loading");
-    if (mode === "error") els.status.classList.add("is-error");
-    if (mode === "loading") els.status.classList.add("is-loading");
+  function setStatus(text = "", mode = "") {
+    els.status.classList.toggle("is-error", mode === "error");
+    els.status.classList.toggle("is-loading", mode === "loading");
     els.statusText.textContent = text;
+    els.status.hidden = !text;
   }
 
   function showLoading() {
@@ -297,7 +297,7 @@ import { createVisitTracker } from "./page-visits.js";
       state.loadError = false;
       els.grid.setAttribute("aria-busy", "false");
       els.downloadCurrent.disabled = false;
-      setStatus("Connected to Drive");
+      setStatus();
 
       if (changed || !background) renderResources(!background);
       const folderName = folder.id === ROOT_FOLDER_ID ? ROOT_FOLDER_NAME : folder.name;
