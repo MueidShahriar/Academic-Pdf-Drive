@@ -1,4 +1,3 @@
-import { ZipWriter } from "./assets/vendor/zip-writer.mjs";
 import { BROWSER_ZIP_BYTES, isFolder, safeDownloadName, workspaceExports } from "./drive-library.js";
 
 const SHORTCUT = "application/vnd.google-apps.shortcut";
@@ -37,7 +36,10 @@ export function zipFilename(name) {
 }
 
 export async function createFolderZip(root, library, { signal, onProgress, writable }) {
-  const tree = await library.walkFolder(root, { signal });
+  const [tree, { ZipWriter }] = await Promise.all([
+    library.walkFolder(root, { signal }),
+    import("./assets/vendor/zip-writer.mjs"),
+  ]);
   const entries = buildEntries(root, tree);
   const files = entries.filter((entry) => entry.file);
   const estimatedBytes = files.reduce((total, { file }) =>

@@ -1,10 +1,17 @@
-# CSE Resource Hub
+<p align="center">
+  <img src="assets/app-icon-192.png" width="80" height="80" alt="" />
+</p>
 
-**A public study library for B.Sc. in CSE · Fall 2022 · 16th Batch.**
+<h1 align="center">CSE Resource Hub</h1>
 
-Browse lecture notes, slides, books, diagrams and recordings in the same folder structure used in Google Drive. The site reads Drive directly, so routine uploads do not require a code change or redeployment.
+<p align="center"><strong>B.Sc. in CSE · Fall 2022 · 16th Batch</strong></p>
 
-[Open the website](https://academic-pdf-drive.vercel.app/) · [Browse the shared Drive folder](https://drive.google.com/drive/folders/1a9IHrGTqGl4M7s4h52KSnGfhD2rAwR6Q)
+<p align="center">
+  <a href="https://academic-pdf-drive.vercel.app/"><strong>Open the library</strong></a>
+  · <a href="https://drive.google.com/drive/folders/1a9IHrGTqGl4M7s4h52KSnGfhD2rAwR6Q">Browse the shared Drive</a>
+</p>
+
+A public study library for lecture notes, slides, books, diagrams, and recordings. It reads the shared Google Drive folder directly, so new uploads don’t require a code change or redeployment.
 
 | 1st Year | 2nd Year | 3rd Year | Last Year |
 | --- | --- | --- | --- |
@@ -12,78 +19,85 @@ Browse lecture notes, slides, books, diagrams and recordings in the same folder 
 
 ## Using the library
 
-| Need | How it works |
+| To… | Do this |
 | --- | --- |
-| Find a resource | Open a folder, then search by filename, filter by type, or switch between grid and list views. |
-| Preview a file | PDFs open in the Drive viewer; images open as images; supported videos and audio use browser playback controls. If native playback fails, the viewer falls back to Drive. |
-| See how much is available | The overview counts all visible files and folders under the shared root. Folder cards show their nested file count and size. Size totals use the bytes reported by Drive, not estimated ZIP sizes. |
-| Download a folder | Select **Download folder**, wait for the ZIP, then select **Save ZIP**. The archive preserves nested folders, including empty ones. |
-| See a recent upload | Keep the page open: it checks the active folder about once a minute while visible. Use the refresh button for an immediate check of that folder. |
-| See page activity | The **Page visits** panel shows views for the current folder, views across the website, today's views, and recently active tabs from Firebase Realtime Database. |
+| **Find a file** | Browse the original folder structure or filter by **PDFs**, **Documents**, **Images**, or **Videos** to include files from subfolders. Search by filename, sort, or switch between grid and list views. |
+| **Find the source folder** | Select the folder path shown on a filtered file card to open its original location. |
+| **Preview a resource** | Open a file to preview it. Images, compatible video, and audio use the browser’s viewer; PDFs and unsupported media use the Google Drive viewer. |
+| **Check library size** | The overview and folder summaries include nested files. Sizes reflect the bytes reported by Drive, not estimated ZIP sizes. |
+| **See new uploads** | Use **Refresh** for an immediate check. While the page is visible, folder listings also refresh periodically. |
+| **Install on your phone** | Select **Install app** below **Page visits**. The browser opens its install prompt or shows steps for Android Chrome and iPhone/iPad Safari. |
 
-Temporary in-memory archives are limited to **128 MB** to protect phone memory. Larger folders can stream directly to a ZIP on disk in browsers with a save-file picker, such as desktop Chrome and Edge. On browsers without a save-file picker, or when Drive won’t export a file, choose **Open in Google Drive** and select **Download** there. Google Docs, Sheets, Slides and Drawings are exported as PDF, XLSX, PPTX and PNG when available. A Drive shortcut is archived as a link, not a copy of its target. The site does not silently omit files from a failed ZIP.
+### Downloads
 
-## Run locally
+Select **Download folder**, then **Save ZIP**. The ZIP preserves the folder structure, including empty folders. Google Docs, Sheets, Slides, and Drawings are exported as PDF, XLSX, PPTX, and PNG where available. Drive shortcuts are saved as links, and failed archives don’t silently skip files.
 
-No framework, installation or build step is required. Serve the project over HTTP:
+In-memory ZIPs are limited to **128 MiB**. Larger folders can stream directly to disk in browsers with a save-file picker, such as desktop Chrome and Edge. If that option isn’t available or Drive blocks an export, use **Open in Google Drive → Download**.
+
+### Offline and return visits
+
+After the offline page has been saved on a connected visit, a failed navigation shows a branded offline page with **Try again**. Google Drive browsing, previews, and downloads still need an internet connection. Recent library totals and the main folder listing can appear immediately on return visits while Drive is checked in the background.
+
+## Local setup
+
+No framework or build step is required. From the repository root, run:
 
 ```sh
 python3 -m http.server 5500
 ```
 
-Open [127.0.0.1:5500](http://127.0.0.1:5500/). Use the same local hostname and port you allow on the API key.
+Open [127.0.0.1:5500](http://127.0.0.1:5500/) and use that same hostname and port in the API key’s website restrictions.
 
 ### Connect Google Drive
 
-1. Set the root Drive folder’s **General access** to **Anyone with the link → Viewer**. Check that intended subfolders and files are accessible without signing in.
-2. Enable **Google Drive API** in [Google Cloud Console](https://console.cloud.google.com/apis/library/drive.googleapis.com), then create a **browser API key** under [Credentials](https://console.cloud.google.com/apis/credentials).
-3. Under **Application restrictions → Websites**, allow the site origins listed below. Under **API restrictions**, allow only **Google Drive API**.
-4. Set `GOOGLE_API_KEY`, `ROOT_FOLDER_ID` and `ROOT_FOLDER_NAME` in [config.js](config.js). If your folder link includes a `resourcekey`, also set `ROOT_FOLDER_RESOURCE_KEY`.
+1. Set the shared root folder to **Anyone with the link → Viewer**. Check that the intended files and subfolders open without signing in.
+2. Enable the [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com) and create a browser API key under [Credentials](https://console.cloud.google.com/apis/credentials).
+3. Set **Application restrictions → Websites** to the origins you use and **API restrictions → Google Drive API**.
+4. Set `GOOGLE_API_KEY`, `ROOT_FOLDER_ID`, and `ROOT_FOLDER_NAME` in [config.js](config.js). If your Drive link includes a resource key, set `ROOT_FOLDER_RESOURCE_KEY` too.
 
-| Environment | Allowed website referrers |
+| Environment | Website referrers |
 | --- | --- |
 | Local | `http://127.0.0.1:5500` and `http://127.0.0.1:5500/*` |
-| Vercel production | `https://academic-pdf-drive.vercel.app` and `https://academic-pdf-drive.vercel.app/*` |
+| Vercel | `https://academic-pdf-drive.vercel.app` and `https://academic-pdf-drive.vercel.app/*` |
 
-The browser API key is visible to visitors. Keep its restrictions enabled and do not put OAuth client secrets, private keys or restricted files in this static project. [Google Cloud API key documentation](https://docs.cloud.google.com/docs/authentication/api-keys#adding_restrictions)
+The browser API key is public by design. Keep its [website and API restrictions](https://docs.cloud.google.com/docs/authentication/api-keys#adding_restrictions) enabled. Don’t commit OAuth client secrets, private keys, or private files.
+
+### Optional: enable live Page Visits
+
+The **Page visits** panel uses Firebase Realtime Database. It counts each folder as a page, uses Bangladesh time for **Today**, and shows tabs active in the last two minutes. Drive browsing still works if Firebase is unavailable.
+
+1. Point [firebase-config.js](firebase-config.js) at your Firebase web app and Realtime Database. The existing configuration uses `all-academic-pdf`.
+2. Enable **Authentication → Sign-in method → Anonymous**.
+3. Publish [database.rules.json](database.rules.json). If the database is shared with another app, merge the `resourceHubVisits` rules before deploying.
+
+To publish only the database rules for the existing project, run `firebase deploy --only database --project all-academic-pdf`. The browser SDK bundle is included; only rebuild it after changing the SDK dependency or exports, with `npm ci` followed by `npm run build:firebase`.
 
 ## Deploy on Vercel
 
-Import the repository with the **Other** framework preset, no build command, and the repository root as the output directory. Vercel serves the files directly. If you use another custom or preview domain, allow that exact origin on the Google key before expecting Drive to load on it.
+Import the repository using the **Other** framework preset, leave the build command unset, and serve the repository root. Add every custom or preview domain you use to your Drive API key’s allowed referrers.
 
-| Symptom | What to check |
+| If you see… | Check… |
 | --- | --- |
-| Works locally, but Vercel shows **Drive unavailable** | Open the Network tab and check the request to `www.googleapis.com/drive/v3/files`. For a `403`, verify that the deployed origin is allowed on the same API key served by Vercel and that Drive API is enabled. |
-| A public folder or file doesn’t show up | Verify that the item is under the configured root and can be opened in a private window without signing in. Use the refresh button after changing Drive sharing. |
-| A video has no preview or a ZIP fails | Drive may still be processing the file, the browser may not support its codec, or the owner may have disabled downloads. Try **Open in Drive**. |
+| **Drive unavailable** or HTTP 403 | Confirm the exact site origin is allowed on the key in [config.js](config.js) and the Drive API is enabled. |
+| A missing file or folder | Check that it’s under the configured root and can be opened without signing in. Refresh after changing sharing permissions. |
+| A failed media preview or ZIP | Drive may still be processing the file or may not allow the download. Try opening it directly in Drive. |
 
-### Enable live Page Visits
+## Project files
 
-Page Visits uses **Firebase Realtime Database** in `all-academic-pdf`. Its database URL is set in [firebase-config.js](firebase-config.js). Enable **Anonymous** in Firebase Console → **Authentication → Sign-in method**, then publish [database.rules.json](database.rules.json) to the default Realtime Database. The rules allow read-only public totals, limited counter increments, and per-visitor presence writes. If deploying against a database with other apps' data, merge the `resourceHubVisits` rules rather than replacing unrelated rules.
-
-For a new setup, sign in to the Firebase CLI and run `firebase deploy --only database --project all-academic-pdf`. The browser SDK is already bundled for static hosting. If you change the SDK dependency or its exports, rebuild it with `npm ci` followed by `npm run build:firebase`.
-
-The counter treats each opened folder as a page, uses Bangladesh time for **Today**, and estimates online tabs from activity in the last two minutes. It does not need Google Analytics or Vercel environment variables. If Firebase is unavailable, the Drive library still works independently.
-
-## Project layout
-
-```text
-index.html         Library interface and dialogs
-styles.css         Responsive purple-and-white theme
-app.js             Browsing, filters, previews and refresh
-drive-library.js   Drive API, pagination and recursive totals
-folder-download.js Client-side folder ZIP creation
-page-visits.js     Page views and online presence updates
-firebase-config.js Firebase web app and database endpoint
-database.rules.json Anonymous counter and presence rules
-config.js          Browser key and shared root settings
-assets/            WebP covers and the bundled ZIP64 writer
-```
+| File | Purpose |
+| --- | --- |
+| [index.html](index.html) · [styles.css](styles.css) | Responsive library interface, dialogs, and theme |
+| [app.js](app.js) · [drive-library.js](drive-library.js) | Drive browsing, nested filters, previews, and totals |
+| [folder-download.js](folder-download.js) | Client-side folder ZIP creation |
+| [install-app.js](install-app.js) · [manifest.webmanifest](manifest.webmanifest) | Home-screen installation |
+| [offline.html](offline.html) · [sw.js](sw.js) | Offline navigation fallback |
+| [page-visits.js](page-visits.js) · [database.rules.json](database.rules.json) | Firebase page views and presence |
+| [assets/](assets/) | Cover images, app icons, and bundled libraries |
 
 ## Developer
 
 **Md. Mueid Shahriar** · CSE-16th
 
-[<img src="assets/contact/whatsapp.svg" width="17" height="17" alt="" /> WhatsApp · 01712460423](https://wa.me/mueid?s=t) · [<img src="assets/contact/linkedin.svg" width="17" height="17" alt="" /> LinkedIn](https://www.linkedin.com/in/mueid16/) · [<img src="assets/contact/github.svg" width="17" height="17" alt="" /> GitHub](https://github.com/MueidShahriar)
+[WhatsApp · 01712460423](https://wa.me/mueid?s=t) · [LinkedIn](https://www.linkedin.com/in/mueid16/) · [GitHub](https://github.com/MueidShahriar)
 
-ZIP support uses [zip.js 2.25.1](https://github.com/gildas-lormeau/zip.js) ([BSD-3-Clause license](assets/vendor/zip.LICENSE)).
+ZIP support uses [zip.js 2.25.1](https://github.com/gildas-lormeau/zip.js) under the [BSD-3-Clause license](assets/vendor/zip.LICENSE).

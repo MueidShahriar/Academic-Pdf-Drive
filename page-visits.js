@@ -20,6 +20,7 @@ export function createVisitTracker(panel) {
   let watchedDay;
   let stopDay, stopPage;
   let lastConnection = 0;
+  let started = false;
 
   function setStatus(mode, text) {
     panel.dataset.visitState = mode;
@@ -115,6 +116,8 @@ export function createVisitTracker(panel) {
   }
 
   async function start() {
+    if (started) return;
+    started = true;
     const timeout = window.setTimeout(() => {
       if (panel.dataset.visitState === "loading") unavailable();
     }, 9000);
@@ -173,6 +176,5 @@ export function createVisitTracker(panel) {
     if (document.hidden && presenceReady) sdk.remove(tabRef).catch(() => {});
     else refresh();
   });
-  start();
-  return { setPage };
+  return { setPage, start };
 }

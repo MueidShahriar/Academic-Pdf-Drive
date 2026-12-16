@@ -6,8 +6,8 @@ const CACHE_MS = 60_000;
 const STATS_CACHE_MS = 5 * CACHE_MS;
 const SCAN_BATCH_SIZE = 20;
 const STATS_BATCH_SIZE = 30;
-const STATS_PARALLEL_BATCHES = 3;
-const STATS_DIRECT_CONCURRENCY = 8;
+const PARALLEL_BATCHES = 3;
+const DIRECT_CONCURRENCY = 8;
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 const COUNT_FORMAT = new Intl.NumberFormat();
 
@@ -71,9 +71,13 @@ export function createDriveLibrary(apiKey) {
 
   async function listFolder(folder, { signal, fresh = false } = {}) {
     signal?.throwIfAborted();
+    const files = fresh ? null : cachedFolder(folder, CACHE_MS);
+    return files ?? fetchListing(folder, signal, false);
+  }
+
+  function cachedFolder(folder, maxAge = STATS_CACHE_MS) {
     const cached = cache.get(folder.id);
-    if (!fresh && cached && Date.now() - cached.updatedAt < CACHE_MS) return cached.files;
-    return fetchListing(folder, signal, false);
+    return cached && Date.now() - cached.updatedAt < maxAge ? cached.files : null;
   }
 
   async function fetchListing(folder, signal, statsOnly) {
@@ -145,7 +149,7 @@ export function createDriveLibrary(apiKey) {
       }
     }
 
-    const limit = statsOnly ? STATS_DIRECT_CONCURRENCY : SCAN_BATCH_SIZE;
+    const limit = DIRECT_CONCURRENCY;
     const results = [];
     for (let offset = 0; offset < folders.length; offset += limit) {
       signal?.throwIfAborted();
@@ -156,25 +160,24 @@ export function createDriveLibrary(apiKey) {
     return results;
   }
 
-  async function walkFolder(root, { signal, allowPartial = false, onProgress } = {}) {
+  async function walkFolder(root, { signal, allowPartial = false, onProgress, statsOnly = allowPartial, useCache = allowPartial } = {}) {
     const tree = new Map();
     const seen = new Set([root.id]);
     const queue = [root];
-    // Only the totals scan can omit display and download metadata.
-    const statsOnly = allowPartial;
+    const listingCache = statsOnly ? statsCache : cache;
     const batchSize = statsOnly ? STATS_BATCH_SIZE : SCAN_BATCH_SIZE;
-    const foldersPerWave = batchSize * (statsOnly ? STATS_PARALLEL_BATCHES : 1);
+    const foldersPerWave = batchSize * PARALLEL_BATCHES;
 
     async function scanBatch(batch) {
       signal?.throwIfAborted();
       const listings = new Map();
       const pending = [];
       for (const folder of batch) {
-        const cached = statsCache.get(folder.id);
+        const cached = useCache && listingCache.get(folder.id);
         if (folder.capabilities?.canListChildren === false) {
           if (!allowPartial) throw new Error(`Drive does not allow reading “${folder.name}”.`);
           listings.set(folder.id, null);
-        } else if (allowPartial && cached && Date.now() - cached.updatedAt < STATS_CACHE_MS) {
+        } else if (cached && Date.now() - cached.updatedAt < STATS_CACHE_MS) {
           listings.set(folder.id, cached.files);
         } else {
           pending.push(folder);
@@ -229,7 +232,7 @@ export function createDriveLibrary(apiKey) {
     return response.body;
   }
 
-  return { listFolder, walkFolder, mediaUrl, downloadFile };
+  return { cachedFolder, listFolder, walkFolder, mediaUrl, downloadFile };
 }
 
 export function summarizeTree(tree) {

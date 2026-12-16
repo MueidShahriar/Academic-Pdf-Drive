@@ -10,11 +10,14 @@
   <link rel="icon" href="assets/app-icon-192.png" type="image/png" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="assets/app-icon-192.png" />
+  <link rel="preconnect" href="https://www.googleapis.com" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preload" href="assets/study-desk.webp" as="image" fetchpriority="high" />
+  <link rel="modulepreload" href="drive-library.js" />
   <link
     href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400..800&family=Manrope:wght@500..800&display=swap"
-    rel="stylesheet" />
+    rel="stylesheet" media="print" onload="this.media='all'" />
   <link rel="stylesheet" href="styles.css" />
   <script src="config.js" defer></script>
   <script src="app.js" type="module"></script>
@@ -219,6 +222,7 @@
               <button class="filter-chip" data-filter="image" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#icon-image" /></svg> Images</button>
               <button class="filter-chip" data-filter="video" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#icon-video" /></svg> Videos</button>
             </div>
+            <p class="file-filter-scope" id="fileFilterScope" role="status" hidden>Includes files in subfolders.</p>
           </div>
 
           <div class="breadcrumb-row">

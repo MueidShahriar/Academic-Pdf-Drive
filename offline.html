@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#f8f7fb" />
+  <title>Offline · CSE Resource Hub</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      display: grid;
+      min-height: 100vh;
+      min-height: 100dvh;
+      place-items: center;
+      margin: 0;
+      padding: 18px;
+      background: radial-gradient(circle, rgb(99 53 171 / 10%) 0.7px, transparent 1px) 0 0 / 21px 21px #f8f7fb;
+      color: #211833;
+      font: 1rem/1.55 system-ui, sans-serif;
+    }
+    main {
+      width: min(100%, 430px);
+      padding: clamp(22px, 7vw, 40px);
+      border: 1px solid #e7e1ee;
+      border-radius: 22px;
+      background: #fff;
+      box-shadow: 0 16px 40px rgb(37 21 63 / 9%);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 750; }
+    .brand svg { width: 36px; height: 36px; padding: 7px; border-radius: 10px; background: #6335ab; color: #fff; }
+    h1 { margin: 22px 0 8px; font-size: clamp(1.75rem, 7vw, 2.5rem); line-height: 1.1; letter-spacing: -0.045em; }
+    p { margin: 0; color: #665d75; }
+    a {
+      display: inline-flex;
+      min-height: 44px;
+      align-items: center;
+      margin-top: 22px;
+      padding: 8px 17px;
+      border-radius: 10px;
+      background: #6335ab;
+      color: #fff;
+      font-weight: 750;
+      text-decoration: none;
+    }
+    a:hover { background: #4c2589; }
+    a:focus-visible { outline: 2px solid #6335ab; outline-offset: 4px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 4h4v16H4zM8 4h4v16H8zM14 5l4-1 4 15-4 1zM4 8h8M4 16h8" />
+      </svg>
+      CSE Resource Hub
+    </div>
+    <h1>You’re offline</h1>
+    <p>Reconnect to the internet to browse, preview, or download your study resources from Google Drive.</p>
+    <a href="./">Try again</a>
+  </main>
+</body>
+</html>

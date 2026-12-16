@@ -1,4 +1,4 @@
-import { BROWSER_ZIP_BYTES, createDriveLibrary, formatCount, safeDownloadName, summarizeTree, workspaceExports } from "./drive-library.js";
+import { BROWSER_ZIP_BYTES, createDriveLibrary, formatCount, isFolder, safeDownloadName, summarizeTree, workspaceExports } from "./drive-library.js";
 import { createVisitTracker } from "./page-visits.js";
 
 (() => {
@@ -24,7 +24,9 @@ import { createVisitTracker } from "./page-visits.js";
   const REFRESH_MS = 60_000;
   const SUMMARY_MS = 5 * REFRESH_MS;
   const SUMMARY_CACHE_MS = 30 * REFRESH_MS;
+  const FILE_PAGE_SIZE = 60;
   const SUMMARY_CACHE_KEY = `cse-library-totals-v1:${ROOT_FOLDER_ID}`;
+  const ROOT_CACHE_KEY = `cse-library-root-v1:${ROOT_FOLDER_ID}:${config.ROOT_FOLDER_RESOURCE_KEY || ""}`;
   const setupRequired =
     !API_KEY || API_KEY.includes("PASTE_YOUR_GOOGLE_DRIVE_API_KEY_HERE");
   const rootCrumb = { id: ROOT_FOLDER_ID, name: "All resources", resourceKey: config.ROOT_FOLDER_RESOURCE_KEY };
@@ -33,6 +35,18 @@ import { createVisitTracker } from "./page-visits.js";
     month: "short",
     year: "numeric",
   });
+  const compareNames = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare;
+  const savedTotals = readSavedTotals();
+  const originalImageUrls = new WeakMap();
+  const originalImageObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries, observer) => {
+    for (const { target, isIntersecting } of entries) {
+      const url = originalImageUrls.get(target);
+      if (!isIntersecting || !url) continue;
+      observer.unobserve(target);
+      target.src = url;
+      originalImageUrls.delete(target);
+    }
+  }, { rootMargin: "160px" }) : null;
 
   const $ = (selector) => document.querySelector(selector);
   const visitPanel = $("#pageVisits");
@@ -49,6 +63,7 @@ import { createVisitTracker } from "./page-visits.js";
     library: $("#resources"),
     status: $("#connectionStatus"),
     statusText: $("#statusText"),
+    fileScope: $("#fileFilterScope"),
     modal: $("#previewModal"),
     frame: $("#previewFrame"),
     previewBody: $("#previewBody"),
@@ -73,12 +88,15 @@ import { createVisitTracker } from "./page-visits.js";
     loading: false,
     loadError: false,
     request: null,
+    fileIndex: null,
+    indexRequest: null,
+    fileLimit: FILE_PAGE_SIZE,
     previewTrigger: null,
     snapshot: "",
-    totals: readSavedTotals(),
+    totals: savedTotals.totals,
     progressTotals: null,
     summarizing: false,
-    lastSummary: 0,
+    lastSummary: savedTotals.savedAt,
     lastSync: 0,
     archiveRequest: null,
     archiveFolder: null,
@@ -215,10 +233,28 @@ import { createVisitTracker } from "./page-visits.js";
     els.status.hidden = !text;
   }
 
-  function showLoading() {
+  function isFileFilter() {
+    return state.filter !== "all" && state.filter !== "folder";
+  }
+
+  function updateRefreshIndicator() {
+    els.refresh.classList.toggle("is-refreshing", Boolean(state.request || state.indexRequest));
+  }
+
+  function cancelIndexRequest() {
+    if (!state.indexRequest) return;
+    state.indexRequest.abort();
+    state.indexRequest = null;
+    if (!state.loading) els.grid.setAttribute("aria-busy", "false");
+    updateRefreshIndicator();
+  }
+
+  function showLoading(includeSubfolders = false) {
+    const message = includeSubfolders ? "Looking through subfolders…" : "Getting files from Google Drive…";
     els.grid.setAttribute("aria-busy", "true");
+    originalImageObserver?.disconnect();
     els.grid.innerHTML =
-      '<div class="loading-state"><span class="loader" aria-hidden="true"></span><strong>Loading resources</strong><span>Getting files from Google Drive…</span></div>';
+      `<div class="loading-state"><span class="loader" aria-hidden="true"></span><strong>Loading resources</strong><span>${message}</span></div>`;
     els.itemCount.textContent = "Loading…";
   }
 
@@ -227,6 +263,7 @@ import { createVisitTracker } from "./page-visits.js";
     message,
     { action, externalUrl, icon = "folder" } = {},
   ) {
+    originalImageObserver?.disconnect();
     const wrap = document.createElement("div");
     wrap.className = externalUrl ? "empty-state error-state" : "empty-state";
     const symbol = document.createElement("div");
@@ -262,7 +299,44 @@ import { createVisitTracker } from "./page-visits.js";
     els.grid.replaceChildren(wrap);
   }
 
-  async function loadFolder(folder, { background = false, fresh = false } = {}) {
+  function snapshotFiles(files) {
+    return JSON.stringify(files);
+  }
+
+  function savedRootFiles() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(ROOT_CACHE_KEY));
+      const age = Date.now() - saved?.savedAt;
+      if (age >= 0 && age < SUMMARY_MS && Array.isArray(saved.files)) return saved.files;
+    } catch {
+      // A fresh Drive listing still works without browser storage.
+    }
+    return null;
+  }
+
+  function saveRootFiles(files) {
+    if (files.length > FILE_PAGE_SIZE) return;
+    try {
+      sessionStorage.setItem(ROOT_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), files }));
+    } catch {
+      // The current tab still has the in-memory listing.
+    }
+  }
+
+  function displayFolderFiles(files, animate) {
+    const snapshot = snapshotFiles(files);
+    const changed = snapshot !== state.snapshot;
+    state.files = files;
+    state.snapshot = snapshot;
+    state.loading = false;
+    state.loadError = false;
+    if (!state.indexRequest) els.grid.setAttribute("aria-busy", "false");
+    els.downloadCurrent.disabled = false;
+    if (changed || isFileFilter()) renderSelection(animate);
+    return changed;
+  }
+
+  async function loadFolder(folder, { background = false, fresh = false, refreshSummary = false } = {}) {
     visits?.setPage(folder.id === ROOT_FOLDER_ID ? "library" : folder.id);
     if (setupRequired) return showDriveError(folder);
 
@@ -270,41 +344,39 @@ import { createVisitTracker } from "./page-visits.js";
     const request = new AbortController();
     state.request = request;
     state.lastSync = Date.now();
-    els.refresh.classList.add("is-refreshing");
+    updateRefreshIndicator();
+    const atRoot = folder.id === ROOT_FOLDER_ID;
+    let cachedFiles;
     if (!background) {
       state.loading = true;
       state.loadError = false;
       state.files = [];
       state.snapshot = "";
+      state.fileIndex = null;
+      state.fileLimit = FILE_PAGE_SIZE;
+      cancelIndexRequest();
+      updateFileScope();
       renderBreadcrumbs();
       els.downloadCurrent.disabled = true;
       setStatus();
-      showLoading();
+      cachedFiles = drive.cachedFolder(folder) ?? (atRoot ? savedRootFiles() : null);
+      if (cachedFiles) displayFolderFiles(cachedFiles, false);
+      else showLoading();
     }
 
     try {
-      const files = await drive.listFolder(folder, { signal: request.signal, fresh });
+      const files = await drive.listFolder(folder, { signal: request.signal, fresh: fresh || Boolean(atRoot && cachedFiles) });
       if (request.signal.aborted) return;
-      const snapshot = JSON.stringify(files.map(({ id, name, mimeType, size, modifiedTime }) =>
-        [id, name, mimeType, size, modifiedTime],
-      ));
-      const changed = snapshot !== state.snapshot;
-      state.files = files;
-      state.snapshot = snapshot;
-      state.loading = false;
-      state.loadError = false;
-      els.grid.setAttribute("aria-busy", "false");
-      els.downloadCurrent.disabled = false;
       setStatus();
-
-      if (changed || !background) renderResources(!background);
-      const folderName = folder.id === ROOT_FOLDER_ID ? ROOT_FOLDER_NAME : folder.name;
+      const changed = displayFolderFiles(files, !background && !cachedFiles);
+      if (atRoot) saveRootFiles(files);
+      const folderName = atRoot ? ROOT_FOLDER_NAME : folder.name;
       document.title = folderName === SITE_TITLE ? SITE_TITLE : `${folderName} · ${SITE_TITLE}`;
-      refreshTotals(changed);
+      refreshTotals(refreshSummary || Boolean(changed && (background || cachedFiles)));
     } catch (error) {
       if (request.signal.aborted) return;
       console.warn("Google Drive could not list resources:", error.status || "", error.reason || "");
-      if (background && state.snapshot) {
+      if ((background || cachedFiles) && state.snapshot) {
         setStatus("Showing last synced files");
       } else {
         showDriveError(folder, error);
@@ -312,7 +384,7 @@ import { createVisitTracker } from "./page-visits.js";
     } finally {
       if (state.request === request) {
         state.request = null;
-        els.refresh.classList.remove("is-refreshing");
+        updateRefreshIndicator();
       }
     }
   }
@@ -341,18 +413,112 @@ import { createVisitTracker } from "./page-visits.js";
     });
   }
 
+  function collectIndexedFiles(root, tree) {
+    const files = new Map();
+    const folders = [{ id: root.id, path: [] }];
+    const seenFolders = new Set([root.id]);
+    let incomplete = false;
+    for (const { id, path } of folders) {
+      const children = tree.get(id);
+      if (!children) {
+        incomplete = true;
+        continue;
+      }
+      for (const child of children) {
+        if (isFolder(child)) {
+          if (seenFolders.has(child.id)) continue;
+          seenFolders.add(child.id);
+          folders.push({ id: child.id, path: [...path, child] });
+        } else if (!files.has(child.id)) {
+          files.set(child.id, { ...child, sourcePath: path });
+        }
+      }
+    }
+    return { files: [...files.values()], incomplete, updatedAt: Date.now() };
+  }
+
+  function updateFileScope() {
+    els.fileScope.hidden = !isFileFilter();
+    if (state.fileIndex?.stale) {
+      els.fileScope.textContent = "Couldn’t refresh files. Showing the last results.";
+    } else if (state.fileIndex?.incomplete) {
+      els.fileScope.textContent = "Some subfolders couldn’t be read. Results may be incomplete.";
+    } else {
+      els.fileScope.textContent = "Includes files in subfolders.";
+    }
+  }
+
+  async function loadFileIndex({ fresh = false } = {}) {
+    if (state.indexRequest || state.loading || state.loadError) return;
+    const folder = state.breadcrumbs.at(-1);
+    const request = new AbortController();
+    state.indexRequest = request;
+    state.lastSync = Date.now();
+    updateRefreshIndicator();
+    if (!state.fileIndex) showLoading(true);
+
+    try {
+      const tree = await drive.walkFolder(folder, {
+        signal: request.signal,
+        allowPartial: true,
+        statsOnly: false,
+        useCache: !fresh,
+      });
+      request.signal.throwIfAborted();
+      const directFiles = tree.get(folder.id);
+      if (!directFiles) throw new Error("Drive could not list the current folder.");
+
+      state.fileIndex = collectIndexedFiles(folder, tree);
+      if (fresh && !state.request) {
+        state.files = directFiles;
+        state.snapshot = snapshotFiles(directFiles);
+        if (folder.id === ROOT_FOLDER_ID) saveRootFiles(directFiles);
+        setStatus();
+        refreshTotals(true);
+      }
+      renderResources();
+    } catch (error) {
+      if (request.signal.aborted) return;
+      console.warn("Google Drive could not index files:", error.message);
+      if (state.fileIndex) {
+        state.fileIndex.stale = true;
+      } else {
+        els.itemCount.textContent = "Files not loaded";
+        showMessage("Couldn’t look through subfolders", "Try again, or open this folder directly in Google Drive.", {
+          icon: "cloud-off",
+          externalUrl: driveFolderUrl(folder),
+          action: { label: "Try again", run: () => loadFileIndex({ fresh: true }) },
+        });
+      }
+    } finally {
+      if (state.indexRequest === request) {
+        state.indexRequest = null;
+        els.grid.setAttribute("aria-busy", "false");
+        updateFileScope();
+        updateRefreshIndicator();
+      }
+    }
+  }
+
+  function renderSelection(animate = false) {
+    renderResources(animate);
+    if (isFileFilter() && (!state.fileIndex || Date.now() - state.fileIndex.updatedAt >= SUMMARY_MS)) {
+      loadFileIndex({ fresh: Boolean(state.fileIndex) });
+    }
+  }
+
   function readSavedTotals() {
     try {
       const snapshot = JSON.parse(localStorage.getItem(SUMMARY_CACHE_KEY));
       const age = Date.now() - snapshot?.savedAt;
       if (age >= 0 && age < SUMMARY_CACHE_MS) {
         const totals = new Map(snapshot.totals);
-        if (totals.has(ROOT_FOLDER_ID)) return totals;
+        if (totals.has(ROOT_FOLDER_ID)) return { totals, savedAt: snapshot.savedAt };
       }
     } catch {
       // Older or unavailable browser storage does not prevent a fresh count.
     }
-    return new Map();
+    return { totals: new Map(), savedAt: 0 };
   }
 
   function saveTotals(totals) {
@@ -367,40 +533,49 @@ import { createVisitTracker } from "./page-visits.js";
     if (state.summarizing || (!force && Date.now() - state.lastSummary < SUMMARY_MS)) return;
     state.summarizing = true;
     $("#libraryStats").setAttribute("aria-busy", "true");
-    if (!state.totals.size) els.statsNote.textContent = "Counting files in all subfolders…";
+    const showProgress = !state.totals.size;
+    if (showProgress) els.statsNote.textContent = "Counting files in all subfolders…";
+    let progressFrame = null;
     try {
-      await drive.walkFolder(rootCrumb, {
+      const tree = await drive.walkFolder(rootCrumb, {
         allowPartial: true,
-        onProgress: (partialTree) => {
-          if (!partialTree.get(ROOT_FOLDER_ID)) return;
-          state.progressTotals = summarizeTree(partialTree);
-          if (!state.totals.size) displayTotals(state.progressTotals.get(ROOT_FOLDER_ID), true);
-          els.grid.querySelectorAll("[data-folder-summary]").forEach(populateFolderSummary);
-        },
+        onProgress: showProgress ? (partialTree) => {
+          if (progressFrame !== null || !partialTree.get(ROOT_FOLDER_ID)) return;
+          progressFrame = requestAnimationFrame(() => {
+            progressFrame = null;
+            state.progressTotals = summarizeTree(partialTree);
+            displayTotals(state.progressTotals.get(ROOT_FOLDER_ID), true);
+            els.grid.querySelectorAll("[data-folder-summary]").forEach(populateFolderSummary);
+          });
+        } : undefined,
       });
-      const latest = state.progressTotals;
+      const latest = tree.get(ROOT_FOLDER_ID) ? summarizeTree(tree) : null;
       if (latest) state.totals = latest;
       const total = state.totals.get(ROOT_FOLDER_ID);
       if (total) {
         displayTotals(total);
         if (latest && !total.incomplete) saveTotals(latest);
-
-        const notes = [total.incomplete ? "Some folders couldn’t be counted." : "Totals include all subfolders."];
-        if (total.unknown) notes.push(`${formatCount(total.unknown)} ${total.unknown === 1 ? "file has" : "files have"} no size reported by Drive.`);
-        if (!latest) notes[0] = "Showing the last calculated totals.";
-        els.statsNote.textContent = notes.join(" ");
+        showTotalsNote(total, Boolean(latest));
       } else {
         els.statsNote.textContent = "Library totals couldn’t be loaded.";
       }
     } catch {
       els.statsNote.textContent = state.totals.size ? "Showing the last calculated totals." : "Library totals couldn’t be loaded.";
     } finally {
+      if (progressFrame !== null) cancelAnimationFrame(progressFrame);
       $("#libraryStats").setAttribute("aria-busy", "false");
       state.progressTotals = null;
       state.summarizing = false;
       state.lastSummary = Date.now();
       els.grid.querySelectorAll("[data-folder-summary]").forEach(populateFolderSummary);
     }
+  }
+
+  function showTotalsNote(total, current) {
+    const notes = [!current ? "Showing the last calculated totals."
+      : total.incomplete ? "Some folders couldn’t be counted." : "Totals include all subfolders."];
+    if (total.unknown) notes.push(`${formatCount(total.unknown)} ${total.unknown === 1 ? "file has" : "files have"} no size reported by Drive.`);
+    els.statsNote.textContent = notes.join(" ");
   }
 
   function displayTotals(total, counting = false) {
@@ -458,9 +633,9 @@ import { createVisitTracker } from "./page-visits.js";
     });
   }
 
-  function getVisibleFiles() {
+  function getVisibleFiles(sourceFiles) {
     const query = state.search.trim().toLowerCase();
-    const files = state.files.filter((file) => {
+    const files = sourceFiles.filter((file) => {
       const category = categoryFor(file);
       const matchesFilter = state.filter === "all" || category === state.filter;
       const matchesSearch =
@@ -468,20 +643,17 @@ import { createVisitTracker } from "./page-visits.js";
       return matchesFilter && matchesSearch;
     });
     files.sort((a, b) => {
-      const aFolder = getKind(a) === "folder" ? 0 : 1;
-      const bFolder = getKind(b) === "folder" ? 0 : 1;
+      const aFolder = isFolder(a) ? 0 : 1;
+      const bFolder = isFolder(b) ? 0 : 1;
       if (aFolder !== bFolder) return aFolder - bFolder;
       if (state.sort === "modified")
         return new Date(b.modifiedTime || 0) - new Date(a.modifiedTime || 0);
       if (state.sort === "type")
         return (
           typeLabel(a).localeCompare(typeLabel(b)) ||
-          a.name.localeCompare(b.name)
+          (a.name || "").localeCompare(b.name || "")
         );
-      return (a.name || "").localeCompare(b.name || "", undefined, {
-        numeric: true,
-        sensitivity: "base",
-      });
+      return compareNames(a.name || "", b.name || "");
     });
     return files;
   }
@@ -496,24 +668,38 @@ import { createVisitTracker } from "./page-visits.js";
     visual.style.setProperty("--cover-step", `${18 + (seed >>> 25) % 24}px`);
   }
 
+  function loadOriginalImage(img, file) {
+    const url = drive.mediaUrl(file);
+    if (originalImageObserver) {
+      originalImageUrls.set(img, url);
+      originalImageObserver.observe(img);
+    } else {
+      img.src = url;
+    }
+  }
+
   function addThumbnail(visual, file, kind) {
     if (state.view !== "grid") return;
     const photo = FOLDER_PHOTOS.get(file.id);
-    const alternate = kind === "image" ? drive.mediaUrl(file) : "";
-    const source = kind === "folder" ? (photo && `assets/folders/${photo}.webp`) : (file.thumbnailLink || alternate);
-    if (!source) return;
+    const source = kind === "folder" ? (photo && `assets/folders/${photo}.webp`) : file.thumbnailLink;
+    if (!source && kind !== "image") return;
 
     const img = document.createElement("img");
     img.alt = "";
     img.loading = "lazy";
     img.decoding = "async";
+    if (kind !== "folder") img.fetchPriority = "low";
+    let usingOriginal = !source;
     img.addEventListener("load", () => visual.classList.add("has-thumbnail"));
     img.addEventListener("error", () => {
       visual.classList.remove("has-thumbnail");
-      if (alternate && img.src !== alternate) img.src = alternate;
-      else img.remove();
+      if (kind === "image" && !usingOriginal && img.isConnected) {
+        usingOriginal = true;
+        loadOriginalImage(img, file);
+      } else img.remove();
     });
-    img.src = source;
+    if (source) img.src = source;
+    else loadOriginalImage(img, file);
     visual.append(img);
   }
 
@@ -559,6 +745,21 @@ import { createVisitTracker } from "./page-visits.js";
       meta.textContent = [typeLabel(file), formatBytes(file.size)].filter(Boolean).join(" · ");
     }
     body.append(title, meta);
+
+    if (file.sourcePath?.length) {
+      const path = file.sourcePath.map((folder) => folder.name || "Folder").join(" / ");
+      const location = document.createElement("button");
+      location.className = "file-location";
+      location.type = "button";
+      location.title = path;
+      location.setAttribute("aria-label", `Open source folder: ${path}`);
+      location.innerHTML = svgIcon("folder");
+      const label = document.createElement("span");
+      label.textContent = path;
+      location.append(label);
+      location.addEventListener("click", () => enterFolder(...file.sourcePath));
+      body.append(location);
+    }
 
     const date = formatDate(file.modifiedTime);
     if (date) {
@@ -616,11 +817,14 @@ import { createVisitTracker } from "./page-visits.js";
 
   function renderResources(animate = false) {
     if (state.loading || state.loadError) return;
+    const fileFilter = isFileFilter();
+    if (fileFilter && !state.fileIndex) return;
 
-    const files = getVisibleFiles();
-    els.itemCount.textContent = `${formatCount(files.length)} ${files.length === 1 ? "item" : "items"}`;
+    const files = getVisibleFiles(fileFilter ? state.fileIndex.files : state.files);
+    const label = fileFilter ? "file" : "item";
+    els.itemCount.textContent = `${formatCount(files.length)} ${label}${files.length === 1 ? "" : "s"}`;
     if (!files.length) {
-      if (!state.files.length) {
+      if (!fileFilter && !state.files.length) {
         showMessage(
           "This folder is empty",
           "There are no resources in this folder yet.",
@@ -631,7 +835,7 @@ import { createVisitTracker } from "./page-visits.js";
       const isFiltered = state.filter !== "all";
       showMessage(
         "No matching resources",
-        "Try another search or clear the current selection.",
+        fileFilter && !isSearch ? "Try another file type or browse the folders." : "Try another search or clear the current selection.",
         {
           icon: "search",
           action: {
@@ -651,12 +855,12 @@ import { createVisitTracker } from "./page-visits.js";
       );
       return;
     }
+    originalImageObserver?.disconnect();
     const fragment = document.createDocumentFragment();
     // Use the unfiltered Drive order so searching or sorting doesn't recolor folders.
-    const folderPositions = new Map(state.files
-      .filter((file) => getKind(file) === "folder")
-      .map((file, index) => [file.id, index]));
-    files.forEach((file, index) => {
+    const folderPositions = new Map(state.files.filter(isFolder).map((file, index) => [file.id, index]));
+    const visibleFiles = files.slice(0, state.fileLimit);
+    visibleFiles.forEach((file, index) => {
       const card = createFileCard(file, folderPositions.get(file.id));
       if (animate && index < 8) {
         card.classList.add("card-enter");
@@ -664,21 +868,36 @@ import { createVisitTracker } from "./page-visits.js";
       }
       fragment.append(card);
     });
+    if (visibleFiles.length < files.length) {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "secondary-button load-more-files";
+      more.textContent = `Load more (${formatCount(visibleFiles.length)} of ${formatCount(files.length)} shown)`;
+      more.addEventListener("click", () => {
+        state.fileLimit += FILE_PAGE_SIZE;
+        renderResources();
+        els.grid.children[visibleFiles.length]?.querySelector(".card-actions button")?.focus();
+      });
+      fragment.append(more);
+    }
     els.grid.replaceChildren(fragment);
   }
 
   function resetSelection() {
     state.filter = "all";
     state.search = "";
+    state.fileLimit = FILE_PAGE_SIZE;
     els.search.value = "";
+    cancelIndexRequest();
     updateActiveFilters();
   }
 
-  function enterFolder(folder) {
-    const crumb = { id: folder.id, name: folder.name || "Folder", resourceKey: folder.resourceKey };
-    state.breadcrumbs.push(crumb);
+  function enterFolder(...path) {
+    for (const { id, name, resourceKey } of path) {
+      state.breadcrumbs.push({ id, name: name || "Folder", resourceKey });
+    }
     resetSelection();
-    loadFolder(crumb, { fresh: true });
+    loadFolder(state.breadcrumbs.at(-1), { fresh: true });
     els.library.scrollIntoView();
     els.library.focus({ preventScroll: true });
   }
@@ -692,6 +911,10 @@ import { createVisitTracker } from "./page-visits.js";
     document.querySelectorAll("[data-filter]").forEach((button) => {
       setPressed(button, button.dataset.filter === state.filter);
     });
+    const searchLabel = isFileFilter() ? "Search matching files" : "Search in this folder";
+    els.search.placeholder = `${searchLabel}…`;
+    els.search.setAttribute("aria-label", searchLabel);
+    updateFileScope();
   }
 
   function getPreviewUrl(file) {
@@ -904,28 +1127,37 @@ import { createVisitTracker } from "./page-visits.js";
     document.body.classList.remove("modal-open");
   }
 
-  function syncCurrentFolder() {
-    loadFolder(state.breadcrumbs.at(-1), { background: !state.loadError && !state.loading, fresh: true });
+  function syncCurrentFolder(refreshSummary = false) {
+    if (isFileFilter() && !state.loading && !state.loadError) {
+      loadFileIndex({ fresh: true });
+      return;
+    }
+    loadFolder(state.breadcrumbs.at(-1), { background: !state.loadError && !state.loading, fresh: true, refreshSummary });
   }
 
   function refreshIfStale() {
-    if (!document.hidden && !setupRequired && !state.request && Date.now() - state.lastSync >= REFRESH_MS) syncCurrentFolder();
+    const interval = isFileFilter() ? SUMMARY_MS : REFRESH_MS;
+    if (!document.hidden && !setupRequired && !state.request && !state.indexRequest && Date.now() - state.lastSync >= interval) syncCurrentFolder();
   }
 
   function bindEvents() {
     els.search.addEventListener("input", () => {
       state.search = els.search.value;
+      state.fileLimit = FILE_PAGE_SIZE;
       renderResources();
     });
     els.sort.addEventListener("change", () => {
       state.sort = els.sort.value;
+      state.fileLimit = FILE_PAGE_SIZE;
       renderResources();
     });
     document.querySelectorAll("[data-filter]").forEach((button) =>
       button.addEventListener("click", () => {
         state.filter = button.dataset.filter;
+        state.fileLimit = FILE_PAGE_SIZE;
+        if (!isFileFilter()) cancelIndexRequest();
         updateActiveFilters();
-        renderResources();
+        renderSelection();
       }),
     );
     $("#homeNav").addEventListener("click", () => {
@@ -946,7 +1178,7 @@ import { createVisitTracker } from "./page-visits.js";
     els.modal.addEventListener("click", (event) => {
       if (event.target === els.modal) els.modal.close();
     });
-    els.refresh.addEventListener("click", syncCurrentFolder);
+    els.refresh.addEventListener("click", () => syncCurrentFolder(true));
     els.downloadCurrent.addEventListener("click", () => openFolderDownload(state.breadcrumbs.at(-1)));
     $("#closeFolderDownload").addEventListener("click", () => els.archive.close());
     els.archiveDisk.addEventListener("click", saveArchiveToDisk);
@@ -982,10 +1214,18 @@ import { createVisitTracker } from "./page-visits.js";
     const saved = state.totals.get(ROOT_FOLDER_ID);
     if (saved) {
       displayTotals(saved);
-      els.statsNote.textContent = "Showing the last calculated totals while checking Drive…";
+      $("#libraryStats").setAttribute("aria-busy", "false");
+      showTotalsNote(saved, Date.now() - state.lastSummary < SUMMARY_MS);
     }
     bindEvents();
-    loadFolder(rootCrumb);
+    const firstListing = loadFolder(rootCrumb);
+    if (visits) {
+      const visitsFallback = window.setTimeout(visits.start, 1200);
+      firstListing.finally(() => {
+        window.clearTimeout(visitsFallback);
+        visits.start();
+      });
+    }
   }
 
   init();
