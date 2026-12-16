@@ -692,15 +692,6 @@ import { createVisitTracker } from "./page-visits.js";
     document.querySelectorAll("[data-filter]").forEach((button) => {
       setPressed(button, button.dataset.filter === state.filter);
     });
-    setPressed($("#homeNav"), state.filter === "all");
-    const row = $(".filter-row");
-    const active = row.querySelector(".active");
-    if (active && row.clientWidth) {
-      const left = active.offsetLeft - 3;
-      const right = left + active.offsetWidth + 6;
-      if (left < row.scrollLeft) row.scrollLeft = left;
-      else if (right > row.scrollLeft + row.clientWidth) row.scrollLeft = right - row.clientWidth;
-    }
   }
 
   function getPreviewUrl(file) {
@@ -935,7 +926,6 @@ import { createVisitTracker } from "./page-visits.js";
         state.filter = button.dataset.filter;
         updateActiveFilters();
         renderResources();
-        if (button.classList.contains("nav-item")) els.library.scrollIntoView();
       }),
     );
     $("#homeNav").addEventListener("click", () => {
